@@ -37,7 +37,7 @@
 use std::io;
 use std::time::Duration;
 
-use super::engine::Downloaded;
+use super::engine::{Downloaded, ManualCheckReport};
 use super::schedule::StartMode;
 use super::state_file::UpdateState;
 use super::LOG_TARGET;
@@ -78,6 +78,25 @@ pub fn ready_notification(version: &str) -> NotificationText {
             update_menu_label(version)
         ),
         kind: BalloonKind::Info,
+    }
+}
+
+/// 手動檢查更新（系統匣「檢查更新」）結果的通知文字（tray-manual-update-check D2）。`Downloaded` 與
+/// `AlreadyDownloaded` 同文：指向選單的安裝項（`Downloaded` 實際上由 `notify_ready` 發，不經這裡）。
+pub fn manual_check_notification(report: &ManualCheckReport) -> NotificationText {
+    match report {
+        ManualCheckReport::UpToDate { current } => NotificationText {
+            title: "財經日曆：已是最新版".to_owned(),
+            body: format!("目前的 v{current} 已經是最新版本。"),
+            kind: BalloonKind::Info,
+        },
+        ManualCheckReport::Downloaded { version }
+        | ManualCheckReport::AlreadyDownloaded { version } => ready_notification(version),
+        ManualCheckReport::Failed => NotificationText {
+            title: "財經日曆：檢查更新失敗".to_owned(),
+            body: "目前無法檢查更新，請稍後再試。".to_owned(),
+            kind: BalloonKind::Warning,
+        },
     }
 }
 
@@ -461,6 +480,21 @@ pub(super) mod tests {
         let n = ready_notification("0.1.1");
         assert!(n.title.contains("v0.1.1"));
         assert!(n.body.contains(&update_menu_label("0.1.1")));
+    }
+
+    #[test]
+    fn manual_check_notifications_name_versions() {
+        let up = manual_check_notification(&ManualCheckReport::UpToDate {
+            current: "0.1.1".into(),
+        });
+        assert!(up.title.contains("最新版") && up.body.contains("v0.1.1"));
+        let have = manual_check_notification(&ManualCheckReport::AlreadyDownloaded {
+            version: "0.2.0".into(),
+        });
+        assert!(have.title.contains("v0.2.0"));
+        assert!(have.body.contains(&update_menu_label("0.2.0")));
+        let failed = manual_check_notification(&ManualCheckReport::Failed);
+        assert!(failed.body.contains("稍後再試"));
     }
 
     // ── decide_auto：spec「登入後 10 分鐘內自動安裝」「超過 10 分鐘只通知」「24 小時退避」────

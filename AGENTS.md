@@ -54,7 +54,7 @@
 - **設定視窗的資料來源區**：顯示抓取狀態與未抓取原因，並有「立即更新資料」按鈕：按下後立刻抓一輪（不受 60 分鐘間隔下限），
   進行中顯示「更新中…」並停用，抓取未啟用（`off` 或隔離環境）時停用。視窗開著時，每一輪結束與抓取開關改變都會自動
   重查抓取狀態。
-- **系統匣**：編輯版面、設定、暫停／繼續、版本號、產生 log.txt、結束（task 5.1）；「產生 log.txt」把 `tw_events.json`
+- **系統匣**：編輯版面、設定、暫停／繼續、版本號、檢查更新（手動檢查並以通知回報結果，見「自動更新」）、產生 log.txt、結束（task 5.1）；「產生 log.txt」把 `tw_events.json`
   的錯誤清單與最新記錄檔最後 300 行寫到 `%LOCALAPPDATA%\tw.fintools.fc-host\log.txt` 並以記事本開啟，供使用者回報問題；找到新版時另出現「更新到 vX.Y.Z 並重新啟動」，
   同時系統匣圖示右下角帶橘點、提示文字變成「財經日曆（有新版 vX.Y.Z）」，安裝完成或該更新被丟棄後恢復（見「自動更新」）。
 - **安裝與更新**：NSIS 安裝檔（使用者層級、不需系統管理員）＋`tauri-plugin-updater` 自動更新；見「安裝」「自動更新」
@@ -220,6 +220,13 @@
   `trayIcon.tooltip` 一致）與圖示在同一次套用裡設定，共用去重紀錄（`TrayChoice` 含版本）與失敗重試。只畫系統匣：設定視窗圖示
   （`apply_settings_window_icon`）拿不到待安裝版本。待安裝狀態每次改變後都要呼叫 `app_icon::request_refresh`（呼叫點是
   `updater.rs` 的 `notify_ready` 與 `refresh_menu`，原始碼守門測試 `refresh_is_wired_into_every_entry_point` 核對）。
+- **手動檢查更新**（change `tray-manual-update-check` design D1–D6）：系統匣「版本 X.Y.Z」下方的「檢查更新」只設 `UpdaterCore` 的
+  手動旗標並喚醒既有的 `fc-updater` 執行緒，**不另開檢查路徑**；旗標與停止共用 `updater/cancel.rs` 的喚醒（停止優先），首次延遲、
+  等網路、週期等待都會被叫醒。一輪結束時取走旗標並經 `Effects::report_manual_check` 回報，進行中送來的要求由該輪吸收；手動那一輪
+  不自動安裝（優先於 `--autostart` 10 分鐘窗）。兩條不變式：**旗標的讀寫只在鎖內，所有 `Effects` 呼叫在鎖外**（`tray::refresh` 從
+  更新執行緒呼叫會同步等主執行緒，主執行緒建選單時會讀同一個旗標）；**有手動要求的一輪一定回報**，回報後一律重建選單，否則選單
+  停在「檢查更新中…」。選單狀態 `Hidden`（沒有 `UpdaterRuntime` 或更新任務沒啟動）／`Unavailable`（不是 `UiReady` 或安裝中）／
+  `Idle`／`Checking`；phase 轉到 `UiReady` 時 `finish_build_ui` 會 `refresh_menu` 一次，否則選單停在啟動時建的狀態。
 - **品質 gate** 另加 `--features update-e2e` 的 clippy 與 `cargo test`（這個 feature 放行 e2e 設定檔的 http 端點，並讓更新器
   **略過隔離環境停用**——e2e 要在任何環境都能跑更新；`updater::evaluate_gate` 以 `cfg!` 傳給 `gate::decide`，除此之外別無
   其他作用；正式建置不開）。

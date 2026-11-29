@@ -222,11 +222,12 @@ impl InstallSystem for PluginInstaller {
 
 impl UpdateBackend for PluginBackend {
     fn wait_network(&self, max_wait: Duration, cancel: &CancelToken) -> bool {
-        // 與 `fetch::net::wait_for_network` 同一套探測與間隔；被取消時視為「就緒」好讓呼叫端立刻往下
-        // 檢查 `cancel`（語意同 `wait_for_network_unless_stopped`）。
+        // 與 `fetch::net::wait_for_network` 同一套探測與間隔；被取消或收到手動要求（系統匣「檢查更新」，
+        // tray-manual-update-check D1）時視為「就緒」好讓呼叫端立刻往下檢查 `cancel`（語意同
+        // `wait_for_network_unless_stopped`）。`cancel.wait` 對兩者都會提早醒來。
         net::wait_for_network_with(
             || {
-                if cancel.is_cancelled() {
+                if cancel.is_cancelled() || cancel.manual_pending() {
                     Ok(())
                 } else {
                     net::tcp_probe(net::TIMEOUT_EACH)

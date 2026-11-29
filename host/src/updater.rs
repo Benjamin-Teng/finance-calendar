@@ -59,7 +59,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::desktop::StartupRole;
 use cancel::RealTimer;
-use engine::{BuildTicket, Effects, InstallReady, UpdaterCore};
+use engine::{BuildTicket, Effects, InstallReady, ManualCheckReport, UpdaterCore};
 use gate::Gate;
 use marker::{PreviousMarker, StartupMarker, MARKER_LIFETIME};
 use schedule::{plan_first_check, StartMode};
@@ -67,6 +67,7 @@ use transition::Transition;
 pub use transition::{HandoffDisposition, QuitDisposition};
 // `mark_main_thread` 在 `main()` 開頭呼叫；`is_exiting_for_update` 給 `tray`／`widgets`／`recovery` 的入口檢查。
 // `prepare_exit_for_update`／`relaunch_after_failed_install` 只由 `plugin_backend` 使用，不對外。
+pub use engine::ManualCheckState;
 pub use exit::{claim_tray_quit, is_exiting_for_update, mark_main_thread, try_begin_start};
 pub use install::update_menu_label;
 
@@ -210,7 +211,11 @@ pub fn start(app: &AppHandle, startup: &Startup, ui_builder: UiBuilder, handoff:
     );
     let task_started = match plan {
         Some(plan) => match core.spawn(plan) {
-            Ok(_) => true,
+            Ok(_) => {
+                // 有人會取走手動檢查旗標了：系統匣才顯示「檢查更新」（tray-manual-update-check D4）。
+                core.mark_task_started();
+                true
+            }
             Err(e) => {
                 log::error!(target: LOG_TARGET, "更新任務：無法建立背景執行緒（{e}）");
                 false
@@ -311,6 +316,16 @@ impl Effects for AppEffects {
         crate::tray::show_notification(&self.app, install::install_refused_notification(why));
     }
 
+    fn report_manual_check(&self, report: &ManualCheckReport) {
+        log::info!(target: LOG_TARGET, "手動檢查更新：結果 {report:?}");
+        // `Downloaded` 的新版通知已由 `notify_ready` 發出，不重複（needs_notification）。
+        if report.needs_notification() {
+            crate::tray::show_notification(&self.app, install::manual_check_notification(report));
+        }
+        // 一律重建選單：手動旗標已取走，「檢查更新中…」回到「檢查更新」（D2）。
+        crate::tray::refresh(&self.app);
+    }
+
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
         // 呼叫端在主執行緒（UI 剛建完）：延後的自動安裝要等主執行緒收尾，必須在自己的執行緒跑。
         std::thread::Builder::new()
@@ -361,6 +376,27 @@ pub fn on_tray_quit(app: &AppHandle) -> QuitDisposition {
 pub fn available_update(app: &AppHandle) -> Option<String> {
     app.try_state::<UpdaterRuntime>()
         .and_then(|rt| rt.core.ready_version())
+}
+
+/// 選單狀態的純判定：沒有 `UpdaterRuntime`（更新器停用）＝不顯示。
+fn menu_state_of(core: Option<&UpdaterCore>) -> ManualCheckState {
+    core.map_or(ManualCheckState::Hidden, UpdaterCore::manual_check_state)
+}
+
+/// 系統匣「檢查更新」項的狀態（tray-manual-update-check D4）。
+pub fn manual_check_menu_state(app: &AppHandle) -> ManualCheckState {
+    let rt = app.try_state::<UpdaterRuntime>();
+    menu_state_of(rt.as_ref().map(|rt| &*rt.core))
+}
+
+/// 系統匣「檢查更新」被點選（主執行緒）：只設旗標並喚醒更新任務，立即返回；結果由 `report_manual_check` 通知。
+pub fn request_manual_check(app: &AppHandle) {
+    match app.try_state::<UpdaterRuntime>() {
+        Some(rt) => {
+            rt.core.request_manual_check();
+        }
+        None => log::warn!(target: LOG_TARGET, "手動檢查更新：更新器未啟動，忽略選單點選"),
+    }
 }
 
 /// 系統匣選單項「更新到 vX.Y.Z 並重新啟動」被點選（在 tao 事件迴圈執行緒上呼叫）：立即返回，安裝在
@@ -453,6 +489,11 @@ mod tests {
     use super::*;
     use gate::DisabledReason;
     use marker::MarkerInfo;
+
+    #[test]
+    fn manual_check_menu_state_hidden_without_runtime() {
+        assert_eq!(menu_state_of(None), ManualCheckState::Hidden);
+    }
 
     fn stale() -> PreviousMarker {
         PreviousMarker::Present(MarkerInfo {

@@ -39,6 +39,7 @@ use tauri::menu::{
 };
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 
+use crate::updater::ManualCheckState;
 use crate::widgets::{self, reason_label, AppState, PauseReason};
 
 /// 設定視窗的固定 label（`capabilities/default.json` 的 `windows` 清單已含 `"settings"`）。
@@ -53,6 +54,7 @@ const MENU_ID_OPEN_SETTINGS: &str = "open_settings";
 const MENU_ID_PAUSE_TOGGLE: &str = "pause_toggle";
 const MENU_ID_INSTALL_UPDATE: &str = "install_update";
 const MENU_ID_VERSION: &str = "version";
+const MENU_ID_CHECK_UPDATE: &str = "check_update";
 const MENU_ID_QUIT: &str = "quit";
 const MENU_ID_EXPORT_LOG: &str = "export_log";
 
@@ -104,6 +106,7 @@ pub fn build_menu_entries(
     no_space_hidden: &[(&'static str, String)],
     version: &str,
     update_version: Option<&str>,
+    manual_check: ManualCheckState,
 ) -> Vec<MenuEntry> {
     let mut entries = vec![
         MenuEntry::Check {
@@ -146,6 +149,20 @@ pub fn build_menu_entries(
         label: format!("版本 {version}"),
         enabled: false,
     });
+    // tray-manual-update-check D4：「版本」之後、分隔線之前；更新任務沒啟動（Hidden）時不插入。
+    let manual_item = match manual_check {
+        ManualCheckState::Hidden => None,
+        ManualCheckState::Idle => Some(("檢查更新", true)),
+        ManualCheckState::Unavailable => Some(("檢查更新", false)),
+        ManualCheckState::Checking => Some(("檢查更新中…", false)),
+    };
+    if let Some((label, enabled)) = manual_item {
+        entries.push(MenuEntry::Item {
+            id: MENU_ID_CHECK_UPDATE,
+            label: label.to_string(),
+            enabled,
+        });
+    }
     entries.push(MenuEntry::Separator);
     entries.push(MenuEntry::Item {
         id: MENU_ID_EXPORT_LOG,
@@ -227,6 +244,7 @@ pub fn refresh(app: &AppHandle) {
         &no_space_hidden,
         env!("CARGO_PKG_VERSION"),
         crate::updater::available_update(app).as_deref(),
+        crate::updater::manual_check_menu_state(app),
     );
     match materialize_menu(app, &entries) {
         Ok(menu) => {
@@ -312,11 +330,18 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         MENU_ID_OPEN_SETTINGS => open_settings_window(app),
         MENU_ID_PAUSE_TOGGLE => toggle_manual_pause(app),
         MENU_ID_INSTALL_UPDATE => crate::updater::install_from_menu(app),
+        MENU_ID_CHECK_UPDATE => check_update_from_menu(app),
         MENU_ID_EXPORT_LOG => export_log(app),
         MENU_ID_QUIT => quit(app),
         // MENU_ID_VERSION：enabled=false，正常情況下不會收到事件；防禦性忽略而非 panic。
         other => log::debug!("系統匣：忽略未知或不可點的選單項目 id={other}"),
     }
+}
+
+/// 「檢查更新」被點選：設手動旗標（立即返回），再重建選單讓項目變成「檢查更新中…」。
+fn check_update_from_menu(app: &AppHandle) {
+    crate::updater::request_manual_check(app);
+    refresh(app);
 }
 
 /// 「產生 log.txt」：把資料來源錯誤（`tw_events.json` 的 `errors`／`wallpaper_errors`）與最新一份
@@ -714,7 +739,15 @@ mod tests {
 
     #[test]
     fn menu_entries_are_in_brief_order_with_expected_ids() {
-        let entries = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         let ids: Vec<Option<&str>> = entries
             .iter()
             .map(|e| match e {
@@ -740,7 +773,15 @@ mod tests {
 
     #[test]
     fn edit_mode_entry_reflects_checked_state() {
-        let unchecked = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let unchecked = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             unchecked[0],
             MenuEntry::Check {
@@ -750,7 +791,15 @@ mod tests {
             }
         );
 
-        let checked = build_menu_entries(true, false, None, &[], "0.1.0", None);
+        let checked = build_menu_entries(
+            true,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             checked[0],
             MenuEntry::Check {
@@ -765,7 +814,15 @@ mod tests {
 
     #[test]
     fn pause_entry_shows_plain_pause_when_nothing_active() {
-        let entries = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries[2],
             MenuEntry::Item {
@@ -778,7 +835,15 @@ mod tests {
 
     #[test]
     fn pause_entry_shows_plain_resume_when_only_manual_active() {
-        let entries = build_menu_entries(false, true, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            true,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries[2],
             MenuEntry::Item {
@@ -793,8 +858,15 @@ mod tests {
     fn pause_entry_annotates_other_reason_when_manual_not_active() {
         // 使用者從未點過暫停，但系統因為鎖定已經自動暫停中：文字要能讓使用者知道點「暫停」
         // 不會有任何可見變化（已經是暫停狀態）。
-        let entries =
-            build_menu_entries(false, false, Some(PauseReason::Locked), &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            Some(PauseReason::Locked),
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries[2],
             MenuEntry::Item {
@@ -816,6 +888,7 @@ mod tests {
             &[],
             "0.1.0",
             None,
+            ManualCheckState::Hidden,
         );
         assert_eq!(
             entries[2],
@@ -829,7 +902,15 @@ mod tests {
 
     #[test]
     fn version_entry_shows_version_and_is_not_clickable() {
-        let entries = build_menu_entries(false, false, None, &[], "1.2.3", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "1.2.3",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries[4],
             MenuEntry::Item {
@@ -843,7 +924,15 @@ mod tests {
 
     #[test]
     fn quit_entry_is_present_and_clickable() {
-        let entries = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries[7],
             MenuEntry::Item {
@@ -880,7 +969,15 @@ mod tests {
 
     #[test]
     fn separators_flank_the_version_entry() {
-        let entries = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(entries[3], MenuEntry::Separator);
         assert_eq!(entries[5], MenuEntry::Separator);
     }
@@ -893,7 +990,15 @@ mod tests {
             ("custom3", "空間不足，暫時隱藏：擴充插槽 3".to_string()),
             ("quotes", "空間不足，暫時隱藏：行情條".to_string()),
         ];
-        let entries = build_menu_entries(false, false, None, &hidden, "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &hidden,
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             entries,
             vec![
@@ -949,7 +1054,15 @@ mod tests {
     fn no_space_hidden_empty_keeps_original_six_entry_structure() {
         // 沒有任何小工具因空間不足暫時隱藏時，選單結構應與 task 5.1 原本完全一致（不多出
         // 空的分隔線）。
-        let entries = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let entries = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert_eq!(entries.len(), 8, "七個項目＋兩條分隔線");
         assert_eq!(entries[3], MenuEntry::Separator);
         assert_eq!(
@@ -983,14 +1096,30 @@ mod tests {
 
     #[test]
     fn update_entry_appears_after_pause_only_when_an_update_is_ready() {
-        let none = build_menu_entries(false, false, None, &[], "0.1.0", None);
+        let none = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            None,
+            ManualCheckState::Hidden,
+        );
         assert!(
             !none
                 .iter()
                 .any(|e| matches!(e, MenuEntry::Item { id, .. } if *id == MENU_ID_INSTALL_UPDATE)),
             "沒有已下載的新版：不顯示更新項"
         );
-        let some = build_menu_entries(false, false, None, &[], "0.1.0", Some("0.1.1"));
+        let some = build_menu_entries(
+            false,
+            false,
+            None,
+            &[],
+            "0.1.0",
+            Some("0.1.1"),
+            ManualCheckState::Hidden,
+        );
         assert_eq!(
             some[3],
             MenuEntry::Item {
@@ -1088,5 +1217,82 @@ mod tests {
             "--autostart".to_string(),
             "fc-host.exe".to_string(),
         ]));
+    }
+
+    // ── 手動檢查更新項（tray-manual-update-check task 2）────────────────────────
+
+    fn find_manual_check(entries: &[MenuEntry]) -> Option<(usize, MenuEntry)> {
+        entries
+            .iter()
+            .position(|e| matches!(e, MenuEntry::Item { id, .. } if *id == MENU_ID_CHECK_UPDATE))
+            .map(|i| (i, entries[i].clone()))
+    }
+
+    fn menu_with(state: ManualCheckState) -> Vec<MenuEntry> {
+        build_menu_entries(false, false, None, &[], "0.1.0", None, state)
+    }
+
+    #[test]
+    fn manual_check_entry_follows_version() {
+        let entries = menu_with(ManualCheckState::Idle);
+        let (i, entry) = find_manual_check(&entries).expect("Idle 要有檢查更新項");
+        assert_eq!(
+            entry,
+            MenuEntry::Item {
+                id: MENU_ID_CHECK_UPDATE,
+                label: "檢查更新".to_string(),
+                enabled: true,
+            }
+        );
+        assert!(matches!(
+            &entries[i - 1],
+            MenuEntry::Item { id, .. } if *id == MENU_ID_VERSION
+        ));
+        assert_eq!(entries[i + 1], MenuEntry::Separator, "其後仍是分隔線");
+    }
+
+    #[test]
+    fn manual_check_entry_hidden_when_updater_disabled() {
+        let hidden = menu_with(ManualCheckState::Hidden);
+        assert!(find_manual_check(&hidden).is_none());
+        let idle = menu_with(ManualCheckState::Idle);
+        assert_eq!(
+            hidden.len() + 1,
+            idle.len(),
+            "Hidden 與現行選單相同，只少這一項"
+        );
+    }
+
+    #[test]
+    fn manual_check_entry_disabled_while_checking() {
+        let (_, entry) = find_manual_check(&menu_with(ManualCheckState::Checking)).unwrap();
+        assert_eq!(
+            entry,
+            MenuEntry::Item {
+                id: MENU_ID_CHECK_UPDATE,
+                label: "檢查更新中…".to_string(),
+                enabled: false,
+            }
+        );
+    }
+
+    #[test]
+    fn manual_check_entry_disabled_when_unavailable() {
+        let (_, entry) = find_manual_check(&menu_with(ManualCheckState::Unavailable)).unwrap();
+        assert_eq!(
+            entry,
+            MenuEntry::Item {
+                id: MENU_ID_CHECK_UPDATE,
+                label: "檢查更新".to_string(),
+                enabled: false,
+            }
+        );
+    }
+
+    #[test]
+    fn menu_event_dispatch_routes_check_update_to_the_updater() {
+        let src = include_str!("tray.rs");
+        let production = src.split("#[cfg(test)]").next().expect("非測試區段");
+        assert!(production.contains("MENU_ID_CHECK_UPDATE => check_update_from_menu(app)"));
     }
 }

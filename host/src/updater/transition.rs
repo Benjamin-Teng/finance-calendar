@@ -174,14 +174,15 @@ impl Transition {
         true
     }
 
-    /// 「建立 UI」→「UI 已建立」，回傳要依序處理的排隊交接。
-    pub fn finish_build_ui(&self) -> Vec<Vec<String>> {
+    /// 「建立 UI」→「UI 已建立」，回傳要依序處理的排隊交接；不在「建立 UI」（沒有轉移）時回 `None`，呼叫端據此
+    /// 只在真的轉到 `UiReady` 時重建系統匣選單（tray-manual-update-check D4）。
+    pub fn finish_build_ui(&self) -> Option<Vec<Vec<String>>> {
         let mut inner = self.lock();
         if inner.phase != Phase::BuildingUi {
-            return Vec::new();
+            return None;
         }
         inner.phase = Phase::UiReady;
-        std::mem::take(&mut inner.queue)
+        Some(std::mem::take(&mut inner.queue))
     }
 
     /// 「等待」或「建立 UI」→「結束」。成功時丟棄佇列中的交接並記錄。
@@ -281,7 +282,7 @@ mod tests {
         assert!(!t.begin_build_ui(), "建立 UI 只會發生一次");
         // 建立途中（巢狀訊息泵）派送進來的一般交接排隊，建完依序重放。
         assert_eq!(t.offer_handoff(args("--a")), HandoffDisposition::Queued);
-        assert_eq!(t.finish_build_ui(), vec![args("--a")]);
+        assert_eq!(t.finish_build_ui(), Some(vec![args("--a")]));
         assert_eq!(t.phase(), Phase::UiReady);
         assert_eq!(t.offer_handoff(args("--b")), HandoffDisposition::ProcessNow);
         assert_eq!(t.quit_disposition(), QuitDisposition::Normal);
@@ -289,7 +290,7 @@ mod tests {
         // 建立途中收到 `--restore-wallpaper` 交接（begin_quit）：轉到「結束」，建完的收尾不再吐出交接。
         let t = Transition::building_ui();
         assert!(t.begin_quit());
-        assert!(t.finish_build_ui().is_empty());
+        assert!(t.finish_build_ui().is_none());
         assert_eq!(t.phase(), Phase::Quit);
     }
 
@@ -305,7 +306,7 @@ mod tests {
         assert!(!t.begin_install());
         // 轉到「安裝」：佇列已丟棄，新的交接也丟棄，之後也不會有人把它們吐出來。
         assert_eq!(t.offer_handoff(args("--b")), HandoffDisposition::Dropped);
-        assert!(t.install_failed_retreat() && t.finish_build_ui().is_empty());
+        assert!(t.install_failed_retreat() && t.finish_build_ui() == Some(Vec::new()));
         assert!(t.left_waiting_token().is_cancelled());
     }
 
@@ -319,11 +320,11 @@ mod tests {
         // 建立中收到的也排隊，建完一併處理。
         assert_eq!(t.offer_handoff(args("--c")), HandoffDisposition::Queued);
         let queued = t.finish_build_ui();
-        assert_eq!(queued, vec![args("--a"), args("--b"), args("--c")]);
+        assert_eq!(queued, Some(vec![args("--a"), args("--b"), args("--c")]));
         assert_eq!(t.phase(), Phase::UiReady);
         assert_eq!(t.offer_handoff(args("--d")), HandoffDisposition::ProcessNow);
         assert!(
-            t.finish_build_ui().is_empty(),
+            t.finish_build_ui().is_none(),
             "UI 已建立後再呼叫不得重複吐出"
         );
     }
@@ -340,7 +341,7 @@ mod tests {
             "使用者已結束，晚到的更新結果不得再建立 UI"
         );
         assert_eq!(t.offer_handoff(args("--b")), HandoffDisposition::Dropped);
-        assert!(t.finish_build_ui().is_empty());
+        assert!(t.finish_build_ui().is_none());
         assert!(t.left_waiting_token().is_cancelled());
     }
 
@@ -356,7 +357,7 @@ mod tests {
         );
         assert_eq!(t.phase(), Phase::BuildingUi);
         assert!(!t.install_failed_retreat(), "退路只能走一次");
-        assert!(t.finish_build_ui().is_empty());
+        assert_eq!(t.finish_build_ui(), Some(Vec::new()));
         assert_eq!(t.phase(), Phase::UiReady);
     }
 
@@ -385,7 +386,7 @@ mod tests {
         );
         assert_eq!(building.phase(), Phase::Quit);
         assert!(
-            building.finish_build_ui().is_empty(),
+            building.finish_build_ui().is_none(),
             "結束後建立 UI 的收尾不得再吐出交接"
         );
         assert_eq!(

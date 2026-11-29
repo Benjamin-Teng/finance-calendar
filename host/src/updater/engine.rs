@@ -21,6 +21,8 @@
 //!              `--autostart` 啟動後 10 分鐘內、UI 已建立、未被退避 → 自動安裝（Auto）；
 //!              符合條件但 UI 還在建立 → 延後項，UI 建好後在背景執行緒重新評估（不裝才保留並通知）
 //! 手動：系統匣選單 → install_manual()（背景執行緒），位元組留在記憶體直到成功（成功＝行程結束）
+//! 手動檢查：系統匣「檢查更新」→ request_manual_check()（只設旗標並喚醒任務的睡眠／等網路）；那一輪不自動安裝，
+//!           結束時取走旗標、產生 ManualCheckReport 交給 effects.report_manual_check（tray-manual-update-check D1–D3）
 //! ```
 //!
 //! 每個週期都包在 `catch_unwind` 裡：週期內任何 panic 只記錄、視同失敗，不影響下一個週期，也不會讓
@@ -34,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use super::cancel::{CancelToken, Timer};
+use super::cancel::{CancelToken, Timer, Wake};
 use super::install::{self, AutoDecision, InstallError, InstallKind, InstallSystem};
 use super::schedule::{
     check_due, CheckDue, FirstCheck, StartMode, CHECK_INTERVAL, CHECK_POLL_INTERVAL,
@@ -129,10 +131,62 @@ pub trait Effects: Send + Sync {
     fn notify_install_failed(&self, version: &str);
     /// 使用者點了更新但被拒絕（小工具尚未就緒、已有安裝進行中、沒有可裝的更新）：通知原因（審查 M5）。
     fn notify_install_refused(&self, why: &str);
+    /// 手動檢查（系統匣「檢查更新」）那一輪結束：呼叫端已取走手動旗標（[`UpdaterCore::manual_check_state`] 回到
+    /// `Idle`）。實作 MUST 一律重建系統匣選單（`notify_ready` 重建時旗標還沒取走，選單仍是「檢查更新中…」）；
+    /// [`ManualCheckReport::needs_notification`] 為真才送通知——`Downloaded` 的新版通知已由 `notify_ready` 發出。
+    /// 在更新任務執行緒、不持有任何核心的鎖呼叫。
+    fn report_manual_check(&self, report: &ManualCheckReport);
     /// 在**背景執行緒**執行 `job`（延後的自動安裝，見 `UpdaterCore::resume_deferred`）。呼叫端在
     /// 主執行緒（UI 剛建完）：`install()` 的 `on_before_exit` 要等主執行緒，所以絕不能在呼叫端執行緒同步執行。
     /// 回 `Err`＝無法建立執行緒（`job` 已丟掉）。
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) -> io::Result<()>;
+}
+
+/// 系統匣「檢查更新」選單項的狀態（tray-manual-update-check D4）。更新器整個停用（沒有 `UpdaterRuntime`）時的
+/// 「不顯示」由 `updater.rs` 處理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualCheckState {
+    /// 不顯示：更新任務執行緒沒有啟動（沒有人會取走手動旗標）。
+    Hidden,
+    /// 停用的「檢查更新」：小工具尚未就緒、正在結束、或安裝進行中（D5）。
+    Unavailable,
+    /// 可點的「檢查更新」。
+    Idle,
+    /// 停用的「檢查更新中…」：使用者點選起到該輪回報送出為止。
+    Checking,
+}
+
+/// 手動檢查那一輪的結果（純資料；通知文字由呼叫端組）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManualCheckReport {
+    /// 沒有更高的版本（含遠端版本不高於目前）。
+    UpToDate { current: String },
+    /// 新版剛下載並驗簽完成，`notify_ready` 已發出新版通知。
+    Downloaded { version: String },
+    /// 該版本先前已下載、尚未安裝（或重新下載到已通知過的同一版本）：不重新下載。
+    AlreadyDownloaded { version: String },
+    /// 檢查、下載、驗簽失敗或週期 panic（細節在記錄檔）。
+    Failed,
+}
+
+impl ManualCheckReport {
+    /// 回報時是否要送通知：手動那一輪使用者恰好收到一則通知，`Downloaded` 的那一則已由 `notify_ready` 發出。
+    pub fn needs_notification(&self) -> bool {
+        !matches!(self, Self::Downloaded { .. })
+    }
+}
+
+/// 一個週期的結果，供輪末產生 [`ManualCheckReport`]。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CycleOutcome {
+    /// 沒有新版或遠端不高於目前。
+    UpToDate,
+    /// 已持有同一版本，沒有重新下載。
+    AlreadyHeld(String),
+    /// 下載完成並保留；`notified`＝這次真的發出新版通知。
+    Kept { version: String, notified: bool },
+    /// 失敗、panic，或下載完成卻沒有保留（安裝、延後、行程結束中；手動那一輪實務上碰不到）。
+    Failed,
 }
 
 /// 一般規則下自動安裝的結果。
@@ -154,8 +208,10 @@ pub struct UpdaterCore {
     effects: Arc<dyn Effects>,
     timer: Arc<dyn Timer>,
     transition: Arc<Transition>,
-    /// 取消更新任務（過渡期使用者結束、行程結束）。
+    /// 取消更新任務（過渡期使用者結束、行程結束），兼手動檢查要求（同一把鎖、同一個喚醒，D1）。
     stop: CancelToken,
+    /// 更新任務執行緒已建立（`updater::start` 在 `spawn` 成功後設定）；未啟動時選單不顯示「檢查更新」。
+    task_started: AtomicBool,
     /// 已下載並驗簽的更新（一般規則下留給使用者點選安裝）。`Arc`：手動安裝不取走它（失敗時選單項與
     /// 位元組都還在），也避免複製數十 MB。
     ready: Mutex<Option<Arc<Downloaded>>>,
@@ -237,6 +293,7 @@ impl UpdaterCore {
             timer,
             transition,
             stop: CancelToken::new(),
+            task_started: AtomicBool::new(false),
             ready: Mutex::new(None),
             notified: Mutex::new(None),
             installer,
@@ -352,6 +409,53 @@ impl UpdaterCore {
         self.stop.cancel();
     }
 
+    /// 更新任務執行緒已建立成功（`updater::start` 在 [`Self::spawn`] 回 `Ok` 後呼叫）。
+    pub fn mark_task_started(&self) {
+        self.task_started.store(true, Ordering::SeqCst);
+    }
+
+    /// 現在能不能手動檢查：小工具已就緒、沒有安裝進行中、沒有在停止。
+    fn manual_check_available(&self) -> bool {
+        self.transition.phase() == Phase::UiReady
+            && !self.installing.load(Ordering::SeqCst)
+            && !self.stop.is_cancelled()
+    }
+
+    /// 系統匣「檢查更新」選單項的狀態（D4）。
+    pub fn manual_check_state(&self) -> ManualCheckState {
+        if !self.task_started.load(Ordering::SeqCst) {
+            ManualCheckState::Hidden
+        } else if !self.manual_check_available() {
+            ManualCheckState::Unavailable
+        } else if self.stop.manual_pending() {
+            ManualCheckState::Checking
+        } else {
+            ManualCheckState::Idle
+        }
+    }
+
+    /// 系統匣「檢查更新」（D1、D5）：只在小工具已就緒、沒有安裝進行中時接受——設手動旗標並喚醒更新任務的睡眠或
+    /// 等網路，立即返回（系統匣事件在主執行緒，不可等待）。回 `true`＝已接受（重複點選冪等，只跑一輪）；
+    /// 其餘記 info、回 `false`。
+    pub fn request_manual_check(&self) -> bool {
+        if !self.task_started.load(Ordering::SeqCst) {
+            log::info!(target: LOG_TARGET, "手動檢查更新：更新任務沒有啟動，忽略");
+            return false;
+        }
+        if !self.manual_check_available() {
+            log::info!(
+                target: LOG_TARGET,
+                "手動檢查更新：目前狀態 {:?}（安裝進行中：{}），忽略",
+                self.transition.phase(),
+                self.installing.load(Ordering::SeqCst)
+            );
+            return false;
+        }
+        log::info!(target: LOG_TARGET, "手動檢查更新：使用者點選，立即檢查");
+        self.stop.request_manual();
+        true
+    }
+
     // ── 任務本體 ────────────────────────────────────────────────────────────────
 
     fn run(self: &Arc<Self>, plan: FirstCheck) {
@@ -363,18 +467,33 @@ impl UpdaterCore {
                     "更新檢查：{} 秒後進行第一次檢查",
                     delay.as_secs()
                 );
-                !self.timer.sleep(delay, &self.stop)
+                match self.timer.sleep_wake(delay, &self.stop) {
+                    Wake::Stopped => false,
+                    Wake::Manual => {
+                        log::info!(target: LOG_TARGET, "更新檢查：使用者要求檢查更新，提前進行第一次檢查");
+                        true
+                    }
+                    Wake::Elapsed => true,
+                }
             }
             FirstCheck::AfterNetwork { max_wait } => {
                 let online = self.backend.wait_network(max_wait, &self.stop);
-                if !self.stop.is_cancelled() && !online {
-                    log::warn!(
-                        target: LOG_TARGET,
-                        "更新檢查：等網路逾時（{} 秒），仍嘗試檢查",
-                        max_wait.as_secs()
-                    );
+                if self.stop.is_cancelled() {
+                    false
+                } else {
+                    if self.stop.manual_pending() {
+                        // 被手動喚醒：不再等網路，直接檢查（失敗照手動失敗回報），不是逾時。
+                        // 前一行 `[網路] 已就緒`（net.rs 共用）是因手動要求提早結束等待，不代表網路真的通了。
+                        log::info!(target: LOG_TARGET, "更新檢查：使用者要求檢查更新，不再等網路");
+                    } else if !online {
+                        log::warn!(
+                            target: LOG_TARGET,
+                            "更新檢查：等網路逾時（{} 秒），仍嘗試檢查",
+                            max_wait.as_secs()
+                        );
+                    }
+                    true
                 }
-                !self.stop.is_cancelled()
             }
         };
         if !proceed {
@@ -394,11 +513,19 @@ impl UpdaterCore {
     /// 6 小時會讓常闔蓋的筆電拉長成好幾天。改為每 [`CHECK_POLL_INTERVAL`]（清醒時間）醒來，以
     /// [`check_due`] 比對 `SystemTime` 距上次檢查是否已滿 [`CHECK_INTERVAL`]——睡眠醒來後最晚一個醒來間隔內檢查。
     /// 時鐘倒退時把起點重設為現在；前跳只觸發一次檢查（檢查完起點改為新的「現在」）。取消會立即喚醒睡眠。
+    ///
+    /// 手動要求（系統匣「檢查更新」）也會喚醒睡眠：直接回「到期」、不經 [`check_due`]——旗標要等這一輪結束才取走，
+    /// 期間再睡會立即醒來而空轉（D1）。下一次自動檢查從手動那一輪起算（進入時 `last_check` 取現在，D6）。
     fn wait_for_next_check(&self) -> bool {
         let mut last_check = self.timer.wall_now();
         loop {
-            if self.timer.sleep(CHECK_POLL_INTERVAL, &self.stop) {
-                return true;
+            match self.timer.sleep_wake(CHECK_POLL_INTERVAL, &self.stop) {
+                Wake::Stopped => return true,
+                Wake::Manual => {
+                    log::info!(target: LOG_TARGET, "更新檢查：使用者要求檢查更新，立即檢查");
+                    return false;
+                }
+                Wake::Elapsed => {}
             }
             let now = self.timer.wall_now();
             match check_due(last_check, now, CHECK_INTERVAL) {
@@ -416,31 +543,66 @@ impl UpdaterCore {
         }
     }
 
-    /// 一個週期，`catch_unwind` 隔離：panic 只記錄、視同失敗。
+    /// 一個週期，`catch_unwind` 隔離：panic 只記錄、視同失敗。結束時處理手動檢查的回報。
     fn run_cycle_guarded(self: &Arc<Self>) {
-        let outcome = catch_unwind(AssertUnwindSafe(|| self.cycle()));
-        if let Err(payload) = outcome {
-            log::error!(
-                target: LOG_TARGET,
-                "更新週期發生 panic（已隔離，下個週期再試）：{}",
-                panic_message(payload.as_ref())
-            );
-            self.on_no_update();
-        }
+        let outcome = match catch_unwind(AssertUnwindSafe(|| self.cycle())) {
+            Ok(outcome) => outcome,
+            Err(payload) => {
+                log::error!(
+                    target: LOG_TARGET,
+                    "更新週期發生 panic（已隔離，下個週期再試）：{}",
+                    panic_message(payload.as_ref())
+                );
+                self.on_no_update();
+                CycleOutcome::Failed
+            }
+        };
+        self.finish_manual_check(outcome);
     }
 
-    fn cycle(self: &Arc<Self>) {
+    /// 一輪結束（D2）：取走手動旗標（一輪開始前與進行中設的都由這一輪吸收），有就產生回報交給 `Effects`。旗標只在
+    /// 權杖的鎖內取走、取完即放鎖；`report_manual_check` 在鎖外呼叫（它會重建選單，而重建選單會讀同一個旗標）。
+    /// 已在停止（行程結束中）就只取走、不回報。
+    fn finish_manual_check(&self, outcome: CycleOutcome) {
+        if !self.stop.take_manual() {
+            return;
+        }
+        if self.stop.is_cancelled() {
+            log::info!(target: LOG_TARGET, "手動檢查更新：更新任務正在停止，不回報結果");
+            return;
+        }
+        let report = match outcome {
+            CycleOutcome::UpToDate => ManualCheckReport::UpToDate {
+                current: self.current_version.clone(),
+            },
+            CycleOutcome::AlreadyHeld(version) => ManualCheckReport::AlreadyDownloaded { version },
+            CycleOutcome::Kept {
+                version,
+                notified: true,
+            } => ManualCheckReport::Downloaded { version },
+            // 已通知過的版本被丟掉後重新下載：keep_and_notify 沒發通知，補一則「已下載」（使用者恰好收到一則）。
+            CycleOutcome::Kept {
+                version,
+                notified: false,
+            } => ManualCheckReport::AlreadyDownloaded { version },
+            CycleOutcome::Failed => ManualCheckReport::Failed,
+        };
+        log::info!(target: LOG_TARGET, "手動檢查更新：結果 {report:?}");
+        self.effects.report_manual_check(&report);
+    }
+
+    fn cycle(self: &Arc<Self>) -> CycleOutcome {
         let candidate = match self.backend.check() {
             Ok(Some(c)) => c,
             Ok(None) => {
                 log::info!(target: LOG_TARGET, "更新檢查：目前已是最新版本");
                 self.on_no_update();
-                return;
+                return CycleOutcome::UpToDate;
             }
             Err(e) => {
                 log::warn!(target: LOG_TARGET, "更新檢查失敗：{e}");
                 self.on_no_update();
-                return;
+                return CycleOutcome::Failed;
             }
         };
         if !version::is_newer(&self.current_version, &candidate.version) {
@@ -451,7 +613,7 @@ impl UpdaterCore {
                 self.current_version
             );
             self.on_no_update();
-            return;
+            return CycleOutcome::UpToDate;
         }
         if self.ready_version().as_deref() == Some(candidate.version.as_str()) {
             log::info!(
@@ -459,7 +621,7 @@ impl UpdaterCore {
                 "更新檢查：v{} 已下載並驗簽，不重複下載",
                 candidate.version
             );
-            return;
+            return CycleOutcome::AlreadyHeld(candidate.version);
         }
         log::info!(target: LOG_TARGET, "更新檢查：發現新版 v{}，開始下載", candidate.version);
         match self.backend.download(candidate) {
@@ -467,10 +629,12 @@ impl UpdaterCore {
             Err(e @ BackendError::Verify(_)) => {
                 log::error!(target: LOG_TARGET, "更新檔未通過驗證，不安裝：{e}");
                 self.on_no_update();
+                CycleOutcome::Failed
             }
             Err(e) => {
                 log::warn!(target: LOG_TARGET, "更新下載失敗：{e}");
                 self.on_no_update();
+                CycleOutcome::Failed
             }
         }
     }
@@ -482,8 +646,8 @@ impl UpdaterCore {
         self.enter_build_ui();
     }
 
-    /// 「有新版」：已下載並驗簽通過。
-    fn on_update_downloaded(self: &Arc<Self>, downloaded: Downloaded) {
+    /// 「有新版」：已下載並驗簽通過。回傳這一輪的結果（手動檢查回報用）。
+    fn on_update_downloaded(self: &Arc<Self>, downloaded: Downloaded) -> CycleOutcome {
         let downloaded = Arc::new(downloaded);
         let version = downloaded.version.clone();
         if self.transition.phase() == Phase::Waiting {
@@ -493,14 +657,14 @@ impl UpdaterCore {
             match decision {
                 AutoDecision::NotifyOnly(_) => {
                     // 退避：只通知；小工具照常建立（不能因為不裝就卡在過渡期）。
-                    self.keep_and_notify(downloaded);
+                    let notified = self.keep_and_notify(downloaded);
                     self.enter_build_ui();
-                    return;
+                    return CycleOutcome::Kept { version, notified };
                 }
                 AutoDecision::Install => {
                     if self.transition.begin_install() {
                         self.install_in_transition(downloaded);
-                        return;
+                        return CycleOutcome::Failed;
                     }
                     // 轉移被別條路徑搶先（例如使用者按了「結束」）：照下面的一般規則處置。
                 }
@@ -514,15 +678,30 @@ impl UpdaterCore {
                     "更新結果 v{version} 晚到，但行程已在 {:?}，捨棄",
                     self.transition.phase()
                 );
+                CycleOutcome::Failed
             }
             Phase::Waiting | Phase::BuildingUi | Phase::UiReady => {
+                // 手動檢查的那一輪不自動安裝（D3）：判定點＝下載完成的當下旗標是否成立（讀、不取走）。
+                if self.stop.manual_pending() {
+                    log::info!(
+                        target: LOG_TARGET,
+                        "手動檢查更新：v{version} 已下載並驗簽，這一輪不自動安裝，只通知"
+                    );
+                    let notified = self.keep_and_notify(downloaded);
+                    return CycleOutcome::Kept { version, notified };
+                }
                 match self.try_auto_install(&downloaded, None) {
                     // on_before_exit 之後失敗：已重新啟動自己，行程即將結束。
                     // 自動安裝在 on_before_exit 之前失敗：更新已丟掉、不通知（通知會叫使用者去選單，但選單項已消失）；
                     // 下個週期重新下載後，依一般規則通知。
                     // 延後：UI 建好後在背景重新評估，屆時不裝才保留並通知。
-                    AutoOutcome::Ending | AutoOutcome::Failed | AutoOutcome::Deferred => {}
-                    AutoOutcome::NotAttempted => self.keep_and_notify(downloaded),
+                    AutoOutcome::Ending | AutoOutcome::Failed | AutoOutcome::Deferred => {
+                        CycleOutcome::Failed
+                    }
+                    AutoOutcome::NotAttempted => {
+                        let notified = self.keep_and_notify(downloaded);
+                        CycleOutcome::Kept { version, notified }
+                    }
                 }
             }
         }
@@ -569,7 +748,9 @@ impl UpdaterCore {
         log::info!(target: LOG_TARGET, "延後的自動安裝 v{version}：UI 已建好，重新評估");
         match self.try_auto_install(&downloaded, Some(first_uptime)) {
             AutoOutcome::Ending | AutoOutcome::Failed | AutoOutcome::Deferred => {}
-            AutoOutcome::NotAttempted => self.keep_and_notify(downloaded),
+            AutoOutcome::NotAttempted => {
+                self.keep_and_notify(downloaded);
+            }
         }
     }
 
@@ -841,8 +1022,8 @@ impl UpdaterCore {
     }
 
     /// 保留更新（供手動安裝）並照「同一版本只通知一次」通知。已通知過的版本（失敗後丟掉、重新下載到同一版本）
-    /// 不再通知，但要重建選單讓選單項回來。
-    fn keep_and_notify(&self, downloaded: Arc<Downloaded>) {
+    /// 不再通知，但要重建選單讓選單項回來。回傳這次是否真的發出新版通知（手動檢查據此決定要不要補發，D2）。
+    fn keep_and_notify(&self, downloaded: Arc<Downloaded>) -> bool {
         let version = downloaded.version.clone();
         match self.transition.phase() {
             Phase::Installing | Phase::Quit => {
@@ -851,15 +1032,18 @@ impl UpdaterCore {
                     "更新 v{version}：行程已在 {:?}，不保留也不通知",
                     self.transition.phase()
                 );
+                false
             }
             Phase::Waiting | Phase::BuildingUi | Phase::UiReady => {
                 *self.ready.lock().unwrap_or_else(|e| e.into_inner()) = Some(downloaded);
                 if self.mark_notified(&version) {
                     log::info!(target: LOG_TARGET, "新版 v{version} 已下載並驗簽，通知使用者");
                     self.effects.notify_ready(&InstallReady { version });
+                    true
                 } else {
                     log::info!(target: LOG_TARGET, "新版 v{version} 已通知過，只重建選單");
                     self.effects.refresh_menu();
+                    false
                 }
             }
         }
@@ -894,9 +1078,15 @@ impl UpdaterCore {
 
     /// UI 建完（過渡期與沒有舊標記兩條路徑共用，在主執行緒上）：轉到「UI 已建立」、重放排隊的交接，之後把延後的
     /// 自動安裝交給背景執行緒——**不得**在這裡同步安裝（`on_before_exit` 要等主執行緒，會死鎖）。
+    ///
+    /// 真的轉到「UI 已建立」時重建一次系統匣選單（tray-manual-update-check D4）：選單在 setup 最前面建立，當時
+    /// 「檢查更新」不顯示或停用，不重建就要等別的事件剛好重建才會變成可點。
     fn finish_build_ui(self: &Arc<Self>) {
-        for args in self.transition.finish_build_ui() {
-            self.effects.replay_handoff(args);
+        if let Some(queued) = self.transition.finish_build_ui() {
+            for args in queued {
+                self.effects.replay_handoff(args);
+            }
+            self.effects.refresh_menu();
         }
         self.spawn_deferred_auto_install();
     }
@@ -931,6 +1121,10 @@ pub(super) mod tests {
         pub download_calls: Mutex<Vec<String>>,
         pub network_waits: Mutex<Vec<Duration>>,
         pub panic_on_check: Mutex<bool>,
+        /// `true`＝`wait_network` 真的在 `cancel` 上等（最多 30 秒），模擬網路一直沒就緒；醒來回「未就緒」。
+        pub block_network: Mutex<bool>,
+        /// `check` 進行中執行一次（模擬「一輪進行中使用者點了檢查更新」）。
+        pub on_check: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl FakeBackend {
@@ -946,12 +1140,21 @@ pub(super) mod tests {
     }
 
     impl UpdateBackend for FakeBackend {
-        fn wait_network(&self, max_wait: Duration, _cancel: &CancelToken) -> bool {
+        fn wait_network(&self, max_wait: Duration, cancel: &CancelToken) -> bool {
             self.network_waits.lock().unwrap().push(max_wait);
+            if *self.block_network.lock().unwrap() {
+                // 與正式實作同樣以 `cancel.wait` 等：停止或手動要求才會提早醒來。
+                cancel.wait(Duration::from_secs(30));
+                return false;
+            }
             true
         }
         fn check(&self) -> Result<Option<Candidate>, BackendError> {
             *self.check_calls.lock().unwrap() += 1;
+            let hook = self.on_check.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
             if *self.panic_on_check.lock().unwrap() {
                 panic!("假後端：check 內部 panic");
             }
@@ -996,6 +1199,10 @@ pub(super) mod tests {
         pub spawned: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
         /// `true`＝`spawn_background` 回錯誤（模擬無法建立執行緒）。
         pub spawn_fails: Mutex<bool>,
+        /// 核心（`Weak`，避免互相持有）：回報手動檢查時記下當下的選單狀態，代表 `tray::refresh` 會讀到的值。
+        pub core: Mutex<Option<std::sync::Weak<UpdaterCore>>>,
+        /// 每次 `report_manual_check` 當下的 [`UpdaterCore::manual_check_state`]。
+        pub state_at_report: Mutex<Vec<ManualCheckState>>,
     }
 
     impl FakeEffects {
@@ -1092,6 +1299,24 @@ pub(super) mod tests {
                 .unwrap()
                 .push(format!("install_refused:{why}"));
         }
+        fn report_manual_check(&self, report: &ManualCheckReport) {
+            let line = match report {
+                ManualCheckReport::UpToDate { current } => format!("manual:up_to_date:{current}"),
+                ManualCheckReport::Downloaded { version } => format!("manual:downloaded:{version}"),
+                ManualCheckReport::AlreadyDownloaded { version } => {
+                    format!("manual:already_downloaded:{version}")
+                }
+                ManualCheckReport::Failed => "manual:failed".to_owned(),
+            };
+            self.events.lock().unwrap().push(line);
+            let core = self.core.lock().unwrap().as_ref().and_then(|w| w.upgrade());
+            if let Some(core) = core {
+                self.state_at_report
+                    .lock()
+                    .unwrap()
+                    .push(core.manual_check_state());
+            }
+        }
         fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
             if *self.spawn_fails.lock().unwrap() {
                 self.events.lock().unwrap().push("spawn_failed".into());
@@ -1107,12 +1332,21 @@ pub(super) mod tests {
     ///
     /// 假牆上時鐘：每次睡眠前進要求的時間（清醒時間＝牆上時間），之後再套用 `wall_jumps` 排好的一次跳動
     /// （秒，正＝睡眠或前跳、負＝時鐘倒退）。
+    ///
+    /// 手動喚醒（tray-manual-update-check D1）：與真的 [`CancelToken::wait_wake`] 一樣看權杖狀態——已停止就回
+    /// 「被取消」、手動要求成立就提早醒來（回 `false`、不消耗腳本）。`manual_at` 列出的第幾次睡眠（從 0 起算）
+    /// 期間使用者點了「檢查更新」（經 [`UpdaterCore::request_manual_check`]，需要 `core`）。
     pub struct FakeTimer {
         pub script: Mutex<VecDeque<bool>>,
         pub requested: Mutex<Vec<Duration>>,
         pub wall: Mutex<std::time::SystemTime>,
         pub wall_jumps: Mutex<VecDeque<i64>>,
+        pub manual_at: Mutex<Vec<usize>>,
+        pub core: Mutex<Option<std::sync::Weak<UpdaterCore>>>,
     }
+
+    /// 防空轉：睡眠次數超過這個值就判定迴圈空轉（手動旗標沒被取走時等待不會睡）。
+    const SPIN_GUARD: usize = 10_000;
 
     impl Default for FakeTimer {
         fn default() -> Self {
@@ -1121,18 +1355,39 @@ pub(super) mod tests {
                 requested: Mutex::default(),
                 wall: Mutex::new(std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000)),
                 wall_jumps: Mutex::default(),
+                manual_at: Mutex::default(),
+                core: Mutex::default(),
             }
         }
     }
 
     impl Timer for FakeTimer {
-        fn sleep(&self, duration: Duration, _cancel: &CancelToken) -> bool {
-            self.requested.lock().unwrap().push(duration);
-            let mut wall = self.wall.lock().unwrap();
-            *wall += duration;
-            if let Some(jump) = self.wall_jumps.lock().unwrap().pop_front() {
-                let by = Duration::from_secs(jump.unsigned_abs());
-                *wall = if jump >= 0 { *wall + by } else { *wall - by };
+        fn sleep(&self, duration: Duration, cancel: &CancelToken) -> bool {
+            let index = {
+                let mut requested = self.requested.lock().unwrap();
+                requested.push(duration);
+                assert!(requested.len() < SPIN_GUARD, "等待迴圈空轉");
+                requested.len() - 1
+            };
+            if self.manual_at.lock().unwrap().contains(&index) {
+                let core = self.core.lock().unwrap().as_ref().and_then(|w| w.upgrade());
+                let core = core.expect("manual_at 需要 core");
+                assert!(core.request_manual_check(), "睡眠中點選應被接受");
+            }
+            // 被停止或手動要求喚醒＝立即醒來：時鐘不前進、不消耗腳本（旗標沒取走就會空轉，見 SPIN_GUARD）。
+            if cancel.is_cancelled() {
+                return true;
+            }
+            if cancel.manual_pending() {
+                return false;
+            }
+            {
+                let mut wall = self.wall.lock().unwrap();
+                *wall += duration;
+                if let Some(jump) = self.wall_jumps.lock().unwrap().pop_front() {
+                    let by = Duration::from_secs(jump.unsigned_abs());
+                    *wall = if jump >= 0 { *wall + by } else { *wall - by };
+                }
             }
             self.script.lock().unwrap().pop_front().unwrap_or(true)
         }
@@ -1155,6 +1410,13 @@ pub(super) mod tests {
     }
 
     fn rig_with(transition: Transition, mode: StartMode) -> Rig {
+        let r = rig_unstarted(transition, mode);
+        // 與 `updater::start` 一樣：更新任務執行緒建立成功後標記。
+        r.core.mark_task_started();
+        r
+    }
+
+    fn rig_unstarted(transition: Transition, mode: StartMode) -> Rig {
         let backend = Arc::new(FakeBackend::default());
         let effects = Arc::new(FakeEffects::default());
         let timer = Arc::new(FakeTimer::default());
@@ -1168,6 +1430,8 @@ pub(super) mod tests {
             install.clone(),
             mode,
         );
+        *effects.core.lock().unwrap() = Some(Arc::downgrade(&core));
+        *timer.core.lock().unwrap() = Some(Arc::downgrade(&core));
         Rig {
             core,
             backend,
@@ -1403,7 +1667,7 @@ pub(super) mod tests {
             if waiting {
                 assert_eq!(
                     events,
-                    vec!["build_ui"],
+                    vec!["build_ui", "refresh_menu"],
                     "過渡期遇到驗簽失敗等同沒有新版：建立 UI"
                 );
             }
@@ -1486,7 +1750,7 @@ pub(super) mod tests {
         let r = rig(Transition::waiting());
         *r.backend.panic_on_check.lock().unwrap() = true;
         r.core.run_cycle_guarded();
-        assert_eq!(r.effects.events(), vec!["build_ui"]);
+        assert_eq!(r.effects.events(), vec!["build_ui", "refresh_menu"]);
         assert_eq!(r.core.transition().phase(), Phase::UiReady);
     }
 
@@ -1535,9 +1799,10 @@ pub(super) mod tests {
                 "state:0.1.1",
                 "install_now:0.1.1",
                 "build_ui",
+                "refresh_menu",
                 "refresh_menu"
             ],
-            "退路建立 UI；更新沒裝成就丟掉並重建選單（不通知），下個週期重新下載"
+            "退路建立 UI（轉到 UiReady 時重建選單）；更新沒裝成就丟掉並再重建選單（不通知），下個週期重新下載"
         );
         assert_eq!(
             r.core.transition().phase(),
@@ -1600,6 +1865,7 @@ pub(super) mod tests {
                 "state:0.1.1",
                 "install_now:0.1.1",
                 "build_ui",
+                "refresh_menu",
                 "refresh_menu"
             ]
         );
@@ -1658,9 +1924,10 @@ pub(super) mod tests {
             vec![
                 "build_ui",
                 "replay:fc-host.exe --a",
-                "replay:fc-host.exe --b"
+                "replay:fc-host.exe --b",
+                "refresh_menu"
             ],
-            "轉到建立 UI 後依序處理排隊的交接"
+            "轉到建立 UI 後依序處理排隊的交接，再重建選單"
         );
         assert_eq!(r.core.transition().phase(), Phase::UiReady);
     }
@@ -1671,7 +1938,7 @@ pub(super) mod tests {
         r.backend
             .push_check(Err(BackendError::Network("離線".into())));
         r.core.run_cycle_guarded();
-        assert_eq!(r.effects.events(), vec!["build_ui"]);
+        assert_eq!(r.effects.events(), vec!["build_ui", "refresh_menu"]);
     }
 
     #[test]
@@ -1801,13 +2068,13 @@ pub(super) mod tests {
         let r = rig(Transition::waiting());
         // 60 秒逾時：轉到建立 UI。
         r.core.on_transition_timeout();
-        assert_eq!(r.effects.events(), vec!["build_ui"]);
+        assert_eq!(r.effects.events(), vec!["build_ui", "refresh_menu"]);
         // 之後下載才完成：不走同步安裝，一般規則（儲存＋通知一次）。
         r.backend.push_check(Ok(Some("0.1.1")));
         r.core.run_cycle_guarded();
         assert_eq!(
             r.effects.events(),
-            vec!["build_ui", "notify:0.1.1"],
+            vec!["build_ui", "refresh_menu", "notify:0.1.1"],
             "逾時後才下載完成：不安裝、不再建 UI，只通知"
         );
         assert_eq!(r.core.transition().phase(), Phase::UiReady);
@@ -1836,7 +2103,7 @@ pub(super) mod tests {
             *r.timer.requested.lock().unwrap(),
             vec![Duration::from_secs(60)]
         );
-        assert_eq!(r.effects.events(), vec!["build_ui"]);
+        assert_eq!(r.effects.events(), vec!["build_ui", "refresh_menu"]);
         // 提前被喚醒（轉移已發生）→ 不動作。
         let r = rig(Transition::waiting());
         r.timer.script.lock().unwrap().push_back(true);
@@ -1994,7 +2261,7 @@ pub(super) mod tests {
         r.effects.run_pending(); // 主執行緒建完 UI
         assert_eq!(
             r.effects.events(),
-            vec!["build_ui", "spawn_background"],
+            vec!["build_ui", "refresh_menu", "spawn_background"],
             "建完只投遞到背景執行緒，不在主執行緒同步安裝"
         );
         assert!(r.install.read_state_none(), "投遞當下沒有開始安裝");
@@ -2003,6 +2270,7 @@ pub(super) mod tests {
             r.effects.events(),
             vec![
                 "build_ui",
+                "refresh_menu",
                 "spawn_background",
                 "state:0.1.1",
                 "install_now:0.1.1",
@@ -2023,11 +2291,12 @@ pub(super) mod tests {
         assert!(r.install.read_state_none(), "建立中沒有嘗試安裝");
         r.core.finish_inline_build_ui();
         assert_eq!(r.core.transition().phase(), Phase::UiReady);
-        assert_eq!(r.effects.events(), vec!["spawn_background"]);
+        assert_eq!(r.effects.events(), vec!["refresh_menu", "spawn_background"]);
         r.effects.run_spawned();
         assert_eq!(
             r.effects.events(),
             vec![
+                "refresh_menu",
                 "spawn_background",
                 "state:0.1.1",
                 "install_now:0.1.1",
@@ -2036,7 +2305,7 @@ pub(super) mod tests {
         );
         // 背景重新評估只做一次：再呼叫不會重複安裝。
         r.core.resume_deferred_auto_install();
-        assert_eq!(r.effects.events().len(), 4);
+        assert_eq!(r.effects.events().len(), 5);
     }
 
     #[test]
@@ -2051,6 +2320,7 @@ pub(super) mod tests {
         assert_eq!(
             r.effects.events(),
             vec![
+                "refresh_menu",
                 "spawn_background",
                 "state:0.1.1",
                 "install_now:0.1.1",
@@ -2067,7 +2337,11 @@ pub(super) mod tests {
         fresh_ready(&r, "0.1.1");
         assert_eq!(r.effects.events(), vec!["notify:0.1.1"]);
         r.core.finish_inline_build_ui();
-        assert_eq!(r.effects.events(), vec!["notify:0.1.1"], "沒有延後項可投遞");
+        assert_eq!(
+            r.effects.events(),
+            vec!["notify:0.1.1", "refresh_menu"],
+            "沒有延後項可投遞（只有轉到 UiReady 的選單重建）"
+        );
         assert!(r.install.read_state_none(), "沒安裝就不寫嘗試紀錄");
         assert_eq!(r.core.ready_version().as_deref(), Some("0.1.1"));
     }
@@ -2082,8 +2356,13 @@ pub(super) mod tests {
         fresh_ready(&r, "0.1.1");
         assert_eq!(
             r.effects.events(),
-            vec!["state:0.1.1", "install_now:0.1.1", "refresh_menu"],
-            "安裝在呼叫端（更新執行緒）上發生，沒有 spawn_background"
+            vec![
+                "refresh_menu",
+                "state:0.1.1",
+                "install_now:0.1.1",
+                "refresh_menu"
+            ],
+            "掛鉤模擬的 UI 建好先重建選單；安裝在呼叫端（更新執行緒）上發生，沒有 spawn_background"
         );
         assert!(r.core.take_deferred().is_none());
     }
@@ -2097,7 +2376,7 @@ pub(super) mod tests {
         *r.core.race_hook.lock().unwrap() = Some(RaceHook::AfterRecord);
         r.backend.push_check(Ok(Some("0.1.1")));
         r.core.run_cycle_guarded();
-        assert_eq!(r.effects.events(), vec!["spawn_background"]);
+        assert_eq!(r.effects.events(), vec!["refresh_menu", "spawn_background"]);
         assert!(r.install.read_state_none(), "更新執行緒沒有安裝");
         r.effects.run_spawned();
         let installs = r
@@ -2167,7 +2446,10 @@ pub(super) mod tests {
         fresh_ready(&r, "0.1.1");
         *r.effects.spawn_fails.lock().unwrap() = true;
         r.core.finish_inline_build_ui();
-        assert_eq!(r.effects.events(), vec!["spawn_failed", "notify:0.1.1"]);
+        assert_eq!(
+            r.effects.events(),
+            vec!["refresh_menu", "spawn_failed", "notify:0.1.1"]
+        );
         assert!(r.install.read_state_none(), "主執行緒上絕不同步安裝");
     }
 
@@ -2175,7 +2457,11 @@ pub(super) mod tests {
     fn finishing_the_build_without_a_deferred_install_spawns_nothing() {
         let r = rig_with(Transition::building_ui(), StartMode::Autostart);
         r.core.finish_inline_build_ui();
-        assert!(r.effects.events().is_empty());
+        assert_eq!(
+            r.effects.events(),
+            vec!["refresh_menu"],
+            "只有轉到 UiReady 的選單重建"
+        );
     }
 
     #[test]
@@ -2187,7 +2473,12 @@ pub(super) mod tests {
         fresh_ready(&r, "0.1.1");
         assert_eq!(
             r.effects.events(),
-            vec!["state:0.1.1", "install_now:0.1.1", "refresh_menu"]
+            vec![
+                "refresh_menu",
+                "state:0.1.1",
+                "install_now:0.1.1",
+                "refresh_menu"
+            ]
         );
         assert_eq!(*r.install.last_ui_built.lock().unwrap(), Some(true));
     }
@@ -2202,7 +2493,10 @@ pub(super) mod tests {
             HandoffDisposition::Queued
         );
         r.core.finish_inline_build_ui();
-        assert_eq!(r.effects.events(), vec!["replay:fc-host.exe --a"]);
+        assert_eq!(
+            r.effects.events(),
+            vec!["replay:fc-host.exe --a", "refresh_menu"]
+        );
         assert_eq!(
             r.core.transition().offer_handoff(args("--b")),
             HandoffDisposition::ProcessNow
@@ -2389,7 +2683,10 @@ pub(super) mod tests {
         let r = rig(Transition::waiting());
         *r.install.state.lock().unwrap() = Some(recent_attempt("0.1.1"));
         fresh_ready(&r, "0.1.1");
-        assert_eq!(r.effects.events(), vec!["notify:0.1.1", "build_ui"]);
+        assert_eq!(
+            r.effects.events(),
+            vec!["notify:0.1.1", "build_ui", "refresh_menu"]
+        );
         assert_eq!(r.core.transition().phase(), Phase::UiReady);
     }
 
@@ -2429,10 +2726,10 @@ pub(super) mod tests {
             fresh_ready(&r, "0.1.1");
             let expected = if setup == 0 {
                 // 結束進行中：沒開始、不丟更新（照一般規則保留並通知）。
-                vec!["build_ui", "notify:0.1.1"]
+                vec!["build_ui", "refresh_menu", "notify:0.1.1"]
             } else {
-                // 寫不進防循環紀錄：沒開始，但更新丟掉、下個週期重新下載。
-                vec!["build_ui", "refresh_menu"]
+                // 寫不進防循環紀錄：沒開始，但更新丟掉（第二次重建選單）、下個週期重新下載。
+                vec!["build_ui", "refresh_menu", "refresh_menu"]
             };
             assert_eq!(r.effects.events(), expected, "setup={setup}");
         }
@@ -2633,5 +2930,412 @@ pub(super) mod tests {
         *r.install.state.lock().unwrap() = Some(recent_attempt("0.1.1"));
         fresh_ready(&r, "0.1.2");
         assert!(r.effects.events().contains(&"install_now:0.1.2".to_owned()));
+    }
+
+    // ── tray-manual-update-check：手動檢查更新 ─────────────────────────────────────
+
+    fn manual_events(r: &Rig) -> Vec<String> {
+        r.effects
+            .events()
+            .into_iter()
+            .filter(|e| e.starts_with("manual:"))
+            .collect()
+    }
+
+    /// 手動要求一輪：點選 → 跑一輪（`run_cycle_guarded`，與 `run` 迴圈同一個入口）。
+    fn manual_round(r: &Rig) {
+        assert!(r.core.request_manual_check(), "UiReady：接受點選");
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Checking);
+        r.core.run_cycle_guarded();
+    }
+
+    #[test]
+    fn manual_check_reports_up_to_date_with_current_version() {
+        for remote in [None, Some("0.1.0"), Some("0.0.9")] {
+            let r = rig(Transition::ui_ready());
+            r.backend.push_check(Ok(remote));
+            manual_round(&r);
+            assert_eq!(
+                r.effects.events(),
+                vec!["manual:up_to_date:0.1.0"],
+                "遠端 {remote:?}：已是最新版，帶目前版本"
+            );
+            assert!(ManualCheckReport::UpToDate {
+                current: "0.1.0".into()
+            }
+            .needs_notification());
+        }
+    }
+
+    #[test]
+    fn manual_check_finding_update_notifies_once_and_does_not_install() {
+        let r = rig(Transition::ui_ready());
+        r.backend.push_check(Ok(Some("0.1.1")));
+        manual_round(&r);
+        assert_eq!(
+            r.effects.events(),
+            vec!["notify:0.1.1", "manual:downloaded:0.1.1"],
+            "新版通知由 notify_ready 發出，回報只重建選單"
+        );
+        assert!(
+            !ManualCheckReport::Downloaded {
+                version: "0.1.1".into()
+            }
+            .needs_notification(),
+            "Downloaded 不再補發通知：使用者恰好收到一則"
+        );
+        assert_eq!(r.core.ready_version().as_deref(), Some("0.1.1"));
+        assert!(r.install.read_state_none(), "沒有自動安裝");
+    }
+
+    #[test]
+    fn manual_check_within_autostart_window_does_not_install() {
+        // spec「登入後不久手動檢查到新版」：--autostart 3 分鐘後，手動那一輪下載到新版——只通知。
+        let r = rig_with(Transition::ui_ready(), StartMode::Autostart);
+        *r.install.uptime.lock().unwrap() = Duration::from_secs(180);
+        r.backend.push_check(Ok(Some("0.1.1")));
+        manual_round(&r);
+        assert_eq!(
+            r.effects.events(),
+            vec!["notify:0.1.1", "manual:downloaded:0.1.1"]
+        );
+        assert!(r.install.read_state_none(), "不寫嘗試紀錄、不安裝");
+        // 同一窗口內之後的自動檢查：已持有同版本，不重新下載也就不會觸發自動安裝。
+        r.backend.push_check(Ok(Some("0.1.1")));
+        r.core.run_cycle_guarded();
+        assert!(r.install.read_state_none());
+        assert_eq!(r.backend.download_calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn manual_check_with_ready_update_reports_already_downloaded() {
+        let r = rig(Transition::ui_ready());
+        fresh_ready(&r, "0.1.1");
+        r.backend.push_check(Ok(Some("0.1.1")));
+        manual_round(&r);
+        assert_eq!(
+            r.effects.events(),
+            vec!["notify:0.1.1", "manual:already_downloaded:0.1.1"]
+        );
+        assert_eq!(
+            *r.backend.download_calls.lock().unwrap(),
+            vec!["0.1.1"],
+            "不重新下載"
+        );
+        assert!(ManualCheckReport::AlreadyDownloaded {
+            version: "0.1.1".into()
+        }
+        .needs_notification());
+    }
+
+    #[test]
+    fn manual_check_repeated_on_notified_version_notifies_each_time() {
+        let r = rig(Transition::ui_ready());
+        fresh_ready(&r, "0.1.1");
+        for _ in 0..2 {
+            r.backend.push_check(Ok(Some("0.1.1")));
+            manual_round(&r);
+        }
+        assert_eq!(
+            manual_events(&r),
+            vec![
+                "manual:already_downloaded:0.1.1",
+                "manual:already_downloaded:0.1.1"
+            ],
+            "每次點選都回報一次（不受「同一版本只通知一次」限制）"
+        );
+    }
+
+    #[test]
+    fn manual_check_redownload_of_notified_version_still_notifies() {
+        // 已通知過的 v0.1.1 手動安裝失敗被丟掉；手動檢查重新下載同一版本——keep_and_notify 不發通知，回報補一則。
+        let r = rig(Transition::ui_ready());
+        *r.install.install_result.lock().unwrap() = InstallScript::BeforeExit;
+        fresh_ready(&r, "0.1.1");
+        assert!(matches!(r.core.install_manual(), ManualOutcome::Failed(_)));
+        assert_eq!(r.core.ready_version(), None);
+        let before = r.effects.events().len();
+        r.backend.push_check(Ok(Some("0.1.1")));
+        manual_round(&r);
+        assert_eq!(
+            r.effects.events()[before..],
+            ["refresh_menu", "manual:already_downloaded:0.1.1"],
+            "notify_ready 沒有再呼叫；回報是需要通知的 AlreadyDownloaded"
+        );
+        assert_eq!(r.backend.download_calls.lock().unwrap().len(), 2);
+        assert_eq!(r.core.ready_version().as_deref(), Some("0.1.1"));
+    }
+
+    #[test]
+    fn manual_check_failures_report_failed() {
+        for case in ["check", "download", "verify"] {
+            let r = rig(Transition::ui_ready());
+            match case {
+                "check" => r
+                    .backend
+                    .push_check(Err(BackendError::Network("無法連線".into()))),
+                "download" => {
+                    r.backend.push_check(Ok(Some("0.1.1")));
+                    r.backend
+                        .push_download(Err(BackendError::Network("逾時".into())));
+                }
+                _ => {
+                    r.backend.push_check(Ok(Some("0.1.1")));
+                    r.backend.push_download(Err(verify_err()));
+                }
+            }
+            manual_round(&r);
+            assert_eq!(r.effects.events(), vec!["manual:failed"], "{case}");
+            assert_eq!(r.core.ready_version(), None, "{case}");
+            assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+        }
+        assert!(ManualCheckReport::Failed.needs_notification());
+    }
+
+    #[test]
+    fn manual_check_panic_reports_failed() {
+        let r = rig(Transition::ui_ready());
+        *r.backend.panic_on_check.lock().unwrap() = true;
+        manual_round(&r);
+        assert_eq!(r.effects.events(), vec!["manual:failed"]);
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+    }
+
+    #[test]
+    fn manual_check_during_first_delay_checks_immediately() {
+        // 假計時器：第 0 次睡眠（90 秒首檢延遲）期間點選，延遲提早結束、立即檢查。
+        // 這段只驗睡眠序列；真正的鑑別力在後半段 RealTimer（睡眠是否真的被旗標喚醒）。
+        let r = rig(Transition::ui_ready());
+        r.timer.manual_at.lock().unwrap().push(0);
+        r.core.run(FirstCheck::AfterDelay(Duration::from_secs(90)));
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 1);
+        assert_eq!(r.effects.events(), vec!["manual:up_to_date:0.1.0"]);
+        assert_eq!(
+            *r.timer.requested.lock().unwrap(),
+            vec![Duration::from_secs(90), Duration::from_secs(300)],
+            "延遲被喚醒後不再睡，檢查完回到一般的醒來間隔（被取消）"
+        );
+
+        // 真的計時器：60 秒延遲期間點選，數秒內就檢查完並回報。
+        let backend = Arc::new(FakeBackend::default());
+        let effects = Arc::new(FakeEffects::default());
+        let install = Arc::new(FakeInstall::new(effects.events.clone()));
+        let core = UpdaterCore::new(
+            "0.1.0",
+            backend.clone(),
+            effects.clone(),
+            Arc::new(crate::updater::cancel::RealTimer),
+            Arc::new(Transition::ui_ready()),
+            install,
+            StartMode::Normal,
+        );
+        core.mark_task_started();
+        let start = std::time::Instant::now();
+        let handle = core
+            .spawn(FirstCheck::AfterDelay(Duration::from_secs(60)))
+            .expect("啟動更新任務");
+        thread::sleep(Duration::from_millis(50));
+        assert!(core.request_manual_check());
+        while !effects.events().iter().any(|e| e.starts_with("manual:")) {
+            assert!(start.elapsed() < Duration::from_secs(10), "沒有提早檢查");
+            thread::sleep(Duration::from_millis(10));
+        }
+        core.stop();
+        handle.join().expect("更新任務結束");
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert_eq!(*backend.check_calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn manual_check_during_network_wait_checks_immediately() {
+        // 等網路（假後端真的在權杖上等 30 秒）期間點選：不再等網路，直接檢查。
+        let r = rig(Transition::ui_ready());
+        *r.backend.block_network.lock().unwrap() = true;
+        let start = std::time::Instant::now();
+        let handle = r
+            .core
+            .spawn(FirstCheck::AfterNetwork {
+                max_wait: Duration::from_secs(300),
+            })
+            .expect("啟動更新任務");
+        thread::sleep(Duration::from_millis(50));
+        assert!(r.core.request_manual_check());
+        handle.join().expect("更新任務結束");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "被手動要求喚醒，不等滿 30 秒"
+        );
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 1);
+        assert_eq!(r.effects.events(), vec!["manual:up_to_date:0.1.0"]);
+    }
+
+    #[test]
+    fn manual_check_while_cycle_running_is_absorbed() {
+        // 自動檢查的 check 進行中點選：該輪結束時回報一次，不多跑一輪。
+        let r = rig(Transition::ui_ready());
+        let weak = Arc::downgrade(&r.core);
+        *r.backend.on_check.lock().unwrap() = Some(Box::new(move || {
+            let core = weak.upgrade().expect("core");
+            assert!(core.request_manual_check());
+            assert_eq!(core.manual_check_state(), ManualCheckState::Checking);
+        }));
+        r.core.run(FirstCheck::AfterNetwork {
+            max_wait: Duration::from_secs(300),
+        });
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 1, "只跑一輪");
+        assert_eq!(r.effects.events(), vec!["manual:up_to_date:0.1.0"]);
+        assert_eq!(
+            r.timer.requested.lock().unwrap().len(),
+            1,
+            "回報後的醒來間隔照常睡（被取消），不是被殘留的要求喚醒"
+        );
+    }
+
+    #[test]
+    fn manual_check_returns_to_idle_after_report() {
+        // 選單狀態：點選前 Idle → 點選後 Checking → 回報當下已是 Idle（notify_ready 重建時還是 Checking，靠回報的
+        // 那次重建回到「檢查更新」）→ 之後維持 Idle。
+        let r = rig(Transition::ui_ready());
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+        r.backend.push_check(Ok(Some("0.1.1")));
+        manual_round(&r);
+        r.backend.push_check(Ok(None));
+        manual_round(&r);
+        r.backend
+            .push_check(Err(BackendError::Network("離線".into())));
+        manual_round(&r);
+        assert_eq!(
+            manual_events(&r),
+            vec![
+                "manual:downloaded:0.1.1",
+                "manual:up_to_date:0.1.0",
+                "manual:failed"
+            ]
+        );
+        assert_eq!(
+            *r.effects.state_at_report.lock().unwrap(),
+            vec![ManualCheckState::Idle; 3]
+        );
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+    }
+
+    #[test]
+    fn manual_check_restarts_check_interval() {
+        // spec「重新計算週期」：上次自動檢查 50 分鐘後手動檢查；下一次自動檢查從手動那一輪起算 6 小時。
+        for (polls_after_manual, want_checks) in
+            [(POLLS_PER_INTERVAL - 1, 2), (POLLS_PER_INTERVAL, 3)]
+        {
+            let r = rig(Transition::ui_ready());
+            r.timer.manual_at.lock().unwrap().push(10);
+            r.timer
+                .script
+                .lock()
+                .unwrap()
+                .extend(std::iter::repeat_n(false, 10 + polls_after_manual));
+            r.core.run(FirstCheck::AfterNetwork {
+                max_wait: Duration::from_secs(300),
+            });
+            assert_eq!(
+                *r.backend.check_calls.lock().unwrap(),
+                want_checks,
+                "手動後 {polls_after_manual} 個醒來間隔"
+            );
+        }
+    }
+
+    #[test]
+    fn manual_check_refused_outside_ui_ready() {
+        // 過渡期「等待」、「建立 UI」：拒絕，選單停用。
+        for transition in [Transition::waiting(), Transition::building_ui()] {
+            let r = rig(transition);
+            assert_eq!(r.core.manual_check_state(), ManualCheckState::Unavailable);
+            assert!(!r.core.request_manual_check());
+            assert!(!r.core.stop.manual_pending(), "拒絕時不設旗標");
+        }
+        // 安裝進行中：拒絕。
+        let r = rig(Transition::ui_ready());
+        let held = InstallGuard::acquire(&r.core.installing).unwrap();
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Unavailable);
+        assert!(!r.core.request_manual_check());
+        assert!(!r.core.stop.manual_pending());
+        drop(held);
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+        assert!(r.core.request_manual_check());
+        // 結束（過渡期結束）：拒絕。
+        let r = rig(Transition::waiting());
+        r.core.on_tray_quit();
+        assert!(!r.core.request_manual_check());
+    }
+
+    #[test]
+    fn manual_check_state_hidden_until_task_started() {
+        let r = rig_unstarted(Transition::ui_ready(), StartMode::Normal);
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Hidden);
+        assert!(!r.core.request_manual_check(), "沒有人會取走旗標：拒絕");
+        assert!(!r.core.stop.manual_pending());
+        r.core.mark_task_started();
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+    }
+
+    #[test]
+    fn stop_takes_priority_over_manual_check() {
+        // 首檢延遲中：手動要求與停止同時成立 → 結束，不檢查。
+        let r = rig(Transition::ui_ready());
+        assert!(r.core.request_manual_check());
+        r.core.stop();
+        r.timer.script.lock().unwrap().push_back(false);
+        r.core.run(FirstCheck::AfterDelay(Duration::from_secs(90)));
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 0);
+        // 等網路：同樣結束。
+        let r = rig(Transition::ui_ready());
+        assert!(r.core.request_manual_check());
+        r.core.stop();
+        r.core.run(FirstCheck::AfterNetwork {
+            max_wait: Duration::from_secs(300),
+        });
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 0);
+        // 週期等待：手動那一輪跑完前被停止——不回報（行程正在結束），也不再跑下一輪。
+        let r = rig(Transition::ui_ready());
+        let weak = Arc::downgrade(&r.core);
+        *r.backend.on_check.lock().unwrap() = Some(Box::new(move || {
+            let core = weak.upgrade().expect("core");
+            assert!(core.request_manual_check());
+            core.stop();
+        }));
+        r.timer.script.lock().unwrap().push_back(false);
+        r.core.run(FirstCheck::AfterNetwork {
+            max_wait: Duration::from_secs(300),
+        });
+        assert_eq!(*r.backend.check_calls.lock().unwrap(), 1);
+        assert!(manual_events(&r).is_empty(), "停止後不回報");
+        assert!(!r.core.request_manual_check(), "停止後拒絕點選");
+    }
+
+    #[test]
+    fn entering_ui_ready_refreshes_menu() {
+        // 一般啟動：setup 同步建完 UI → 重建一次選單（「檢查更新」從停用變可點）。
+        let r = rig(Transition::building_ui());
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Unavailable);
+        r.core.finish_inline_build_ui();
+        assert_eq!(r.effects.events(), vec!["refresh_menu"]);
+        assert_eq!(r.core.manual_check_state(), ManualCheckState::Idle);
+        r.core.finish_inline_build_ui();
+        assert_eq!(r.effects.events(), vec!["refresh_menu"], "沒有轉移就不重建");
+        // 過渡期：沒有新版 → 建立 UI → 轉到 UiReady 時重建（在重放交接之後）。
+        let r = rig(Transition::waiting());
+        r.core
+            .transition()
+            .offer_handoff(vec!["fc-host.exe".into(), "--a".into()]);
+        r.backend.push_check(Ok(None));
+        r.core.run_cycle_guarded();
+        assert_eq!(
+            r.effects.events(),
+            vec!["build_ui", "replay:fc-host.exe --a", "refresh_menu"]
+        );
+        // 建立途中轉到「結束」：不重建。
+        let r = rig(Transition::building_ui());
+        assert!(r.core.on_restore_handoff());
+        r.core.finish_inline_build_ui();
+        assert!(r.effects.events().is_empty());
     }
 }
