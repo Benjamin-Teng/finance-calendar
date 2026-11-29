@@ -141,7 +141,7 @@ async function run() {
   const server = await startServer(DEFAULT_FIXTURE);
   console.log(`[verify-settings-widget-toggle-reject] 本機伺服器：${server.url}（暫存目錄：${server.tmpRootDisplay}）`);
   const edge = await launchEdge();
-  console.log(`[verify-settings-widget-toggle-reject] headless Edge 已啟動，devtools port=${edge.port}`);
+  console.log(`[verify-settings-widget-toggle-reject] chrome-headless-shell 已啟動，devtools port=${edge.port}`);
 
   let pass;
   try {

@@ -39,7 +39,7 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, '..', '..', '..');
 const CFG = JSON.parse(readFileSync(path.join(REPO, 'host', 'ui', 'wallpapers', 'config', 'wallpaper-config.default.json'), 'utf8'));
-const SPEC = readFileSync(path.join(REPO, 'openspec', 'changes', 'dynamic-wallpaper', 'specs', 'wallpaper-themes', 'spec.md'), 'utf8');
+const SPEC = readFileSync(path.join(REPO, 'openspec', 'specs', 'wallpaper-themes', 'spec.md'), 'utf8');
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 const P = CFG.phrases;

@@ -4,7 +4,7 @@
 // 量測清單小工具的「單行版面斷點」與「收合版面最窄可用寬度」（change
 // widget-font-scale-per-widget，task 3.1，design.md D5；結論見該 change 的 task-3.1-report.md）。
 //
-// 作法（比照 measure-clock-natural-width.mjs）：headless Edge 開 `widget.html?w=<id>`（fixture
+// 作法（比照 measure-clock-natural-width.mjs）：chrome-headless-shell 開 `widget.html?w=<id>`（fixture
 // 模式、deviceScaleFactor 1、無 ZoomFactor＝倍率 1），資料換成「最差情況」fixture（最長的實際
 // 標題、帶「預／前」的列、最寬的日期、今天徽章、最長的備註，見下方 worstFixture／
 // FIXED_WORST_ROWS），再以 CDP `Emulation.setDeviceMetricsOverride` 逐 1 px 改變 viewport 寬，
@@ -61,7 +61,7 @@ const WIDGETS = [
   { id: 'macro', designWidth: boxes.macro.comfortWidth, today: '2026-12-28', ready: '.ev' },
   { id: 'fixed', designWidth: boxes.fixed.comfortWidth, today: '2026-12-18', ready: '.ev' },
   { id: 'dynamic', designWidth: boxes.dynamic.comfortWidth, today: '2026-12-28', ready: '.ev' },
-  { id: 'custom1', designWidth: boxes.fixed.comfortWidth, today: '2026-12-28', ready: '.summary' },
+  { id: 'custom2', designWidth: boxes.fixed.comfortWidth, today: '2026-12-28', ready: '.summary' },
 ];
 
 /** widget.css 的收合斷點（`@media (width < Npx)` 區塊內含 `[data-widget='<id>']`）；沒有＝null。 */
@@ -304,7 +304,7 @@ async function openWidget(edge, server, w) {
   if (w.id === 'fixed') {
     await evaluate(session, `document.querySelector('.evlist').insertAdjacentHTML('beforeend', ${JSON.stringify(FIXED_WORST_ROWS)})`);
   }
-  if (w.id === 'custom1') {
+  if (w.id === 'custom2') {
     await evaluate(session, `document.querySelector('.summary').textContent = ${JSON.stringify(CUSTOM_WORST_SUMMARY)}`);
   }
   return { session, target };
@@ -351,7 +351,7 @@ const customMin = readFileSync(path.join(REPO_ROOT, 'host', 'src', 'widgets.rs')
   /const fn custom_spec[\s\S]*?zoom_box: list_box\(([\d.]+),/,
 );
 if (!customMin) throw new Error('widgets.rs 找不到 custom_spec 的 list_box');
-const zoomBoxes = { ...boxes, custom1: { ...boxes.fixed, minWidth: Number(customMin[1]) } };
+const zoomBoxes = { ...boxes, custom2: { ...boxes.fixed, minWidth: Number(customMin[1]) } };
 const result = { method: {}, widgets: {} };
 try {
   for (const w of WIDGETS) {
@@ -432,7 +432,7 @@ try {
     };
   }
   result.method = {
-    engine: 'headless Edge（CDP），deviceScaleFactor 1，無 ZoomFactor',
+    engine: 'chrome-headless-shell（CDP），deviceScaleFactor 1，無 ZoomFactor',
     floorEm: FLOOR_EM,
     safetyPx: SAFETY_PX,
     fonts: FONTS.map((f) => f || '(widget.css 字型堆疊)'),

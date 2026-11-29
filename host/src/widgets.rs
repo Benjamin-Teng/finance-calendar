@@ -216,7 +216,14 @@ pub const WIDGET_SPECS: [WidgetSpec; 10] = [
             44.0 + 2.0 * WIDGET_GAP_CSS_PX,
         ),
     ),
-    custom_spec("custom1", "擴充插槽 1"),
+    // change holiday-calendar-widget design.md D5：custom1 換成休市行事曆專屬模組，通道與縮放框
+    // 沿用擴充插槽（與 `custom_spec` 相同），只改名稱。
+    WidgetSpec {
+        id: "custom1",
+        display_name: "休市行事曆",
+        channel: "custom1",
+        zoom_box: list_box(239.0, 120.0, 470.0),
+    },
     custom_spec("custom2", "擴充插槽 2"),
     custom_spec("custom3", "擴充插槽 3"),
     custom_spec("custom4", "擴充插槽 4"),
@@ -4830,6 +4837,21 @@ mod tests {
     /// widget-adaptive-zoom-and-grid design.md D1 不變式：舒適框各軸不小於最小框（comfort 寬
     /// `None`＝不限，視為無限大）；否則自適應倍率在 font_scale 1 時就會被上限截住，「舒適框」
     /// 失去意義。所有長度為正的有限值。
+    /// change holiday-calendar-widget（finance-widgets spec「小工具清單」、design.md D5）：custom1 是
+    /// 休市行事曆，名稱改為「休市行事曆」，通道與縮放框和擴充插槽完全相同。
+    #[test]
+    fn custom1_is_holiday_calendar_with_slot_zoom_box() {
+        let spec = widget_spec("custom1").expect("規格表應有 custom1");
+        let slot = custom_spec("custom1", "擴充插槽 1");
+        assert_eq!(spec.display_name, "休市行事曆");
+        assert_eq!(spec.channel, slot.channel);
+        assert_eq!(spec.zoom_box, slot.zoom_box);
+        for id in ["custom2", "custom3", "custom4", "custom5"] {
+            let other = widget_spec(id).expect("規格表應有此 id");
+            assert_eq!(other.display_name, format!("擴充插槽 {}", &id[6..]));
+        }
+    }
+
     #[test]
     fn zoom_boxes_keep_comfort_at_least_min() {
         for spec in &WIDGET_SPECS {

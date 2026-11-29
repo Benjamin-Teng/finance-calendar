@@ -4,6 +4,12 @@
 與 `golden/<情境>.txt` 逐行比較。同目錄的 `verify-*.mjs`、`measure-*.mjs` 是各自獨立的驗證與量測腳本，共用這裡的
 伺服器與 CDP 模組。
 
+瀏覽器一律用 Playwright 的 chrome-headless-shell，第一次使用前安裝一次：
+`npx playwright install chromium --only-shell`。`cdp.mjs` 會在 `%LOCALAPPDATA%\ms-playwright\` 找版號最大的那份；
+要指定別的執行檔就設環境變數 `FC_COMPARE_BROWSER_PATH`。不用 headless Edge：本機每啟動一次 Edge（或 Chrome、
+完整版 Chromium），Windows 就記一次密碼錯誤，10 分鐘內 10 次會鎖住帳號。換瀏覽器時（2026-11-28）基準檔比對全部
+PASS，兩支量測腳本算出的建議值也與現行數值相同。
+
 ## 用法
 
 ```sh
@@ -31,8 +37,8 @@ node host/tests/compare/compare.mjs --evidence
 
 ## 情境與基準檔
 
-情境清單在 `scenarios.mjs`，一個情境＝一個小工具在某個時間、某份資料、某組設定下的畫面。目前涵蓋五個小工具的預設
-畫面，加上跨日、跨週後不重新載入的重算、連續休市日的處置股順延、資料 3 天未更新的頁尾、沒有行情資料、打開「顯示除權息」。
+情境清單在 `scenarios.mjs`，一個情境＝一個小工具在某個時間、某份資料、某組設定下的畫面。目前涵蓋五個財經小工具與休市行事曆
+（`custom1`，`holiday-calendar`：2026-12-01、預設偏好）的預設畫面，加上跨日、跨週後不重新載入的重算、連續休市日的處置股順延、資料 3 天未更新的頁尾、沒有行情資料、打開「顯示除權息」。
 
 新增情境：在 `scenarios.mjs` 加一筆，跑 `--scenario <name> --update`，讀過產生的基準檔再提交。
 
@@ -49,7 +55,7 @@ node host/tests/compare/compare.mjs --evidence
 1. `serve.mjs` 在暫存目錄組一個伺服器根目錄：`/new/`（直接讀 `host/ui/` 本體，不複製，永遠是最新版）、
    `/fixtures/`（複製 `host/ui/fixtures/` 並用情境指定的 fixture 覆寫 `tw-events.json`，頁面用
    `?fixtures=/fixtures/` 指過來）。情境有 `settings` 時，`compare.mjs` 改寫暫存目錄裡的 `settings.json`，不動 repo。
-2. `cdp.mjs` 啟動一個獨立 `--user-data-dir` 的 headless Edge（`--remote-debugging-port=0`，實際埠號從
+2. `cdp.mjs` 啟動一個獨立 `--user-data-dir` 的 chrome-headless-shell（`--remote-debugging-port=0`，實際埠號從
    `<user-data-dir>/DevToolsActivePort` 讀）。
 3. 每個情境開一個新分頁，直接連該分頁自己的 devtools websocket：
    - `Emulation.setTimezoneOverride({timezoneId:'Asia/Taipei'})` 固定時區。
@@ -74,6 +80,9 @@ node host/tests/compare/verify-visual-edges.mjs --label after --assert
 
 # 設定視窗：開啟小工具找不到空位時顯示訊息並還原開關
 node host/tests/compare/verify-settings-widget-toggle-reject.mjs
+
+# 休市行事曆：切檢視、翻頁、篩選、重新載入保留偏好、跨日、最小框版面、編輯版面字級鈕、設定視窗名稱
+node host/tests/compare/verify-holiday-calendar.mjs
 ```
 
 其餘 `verify-*`、`measure-*`、`regression-*` 的用途與用法寫在各檔檔頭。
@@ -90,5 +99,5 @@ node host/tests/compare/verify-settings-widget-toggle-reject.mjs
   兩個情境各驗一邊）。
 - 擷取前固定等 200ms，是給模組寫入 DOM 的緩衝；在明顯較慢的機器上出現不穩定結果時，優先調整這個常數或改良等待條件，
   不要加重試迴圈掩蓋。
-- headless Edge 收尾：`proc.kill()` 送出訊號後立刻回傳，Windows 上行程還握著 `--user-data-dir` 的檔案時 `rm()` 會失敗；
+- chrome-headless-shell 收尾：`proc.kill()` 送出訊號後立刻回傳，Windows 上行程還握著 `--user-data-dir` 的檔案時 `rm()` 會失敗；
   `cdp.mjs` 的 `launchEdge().close()` 會等 `exit` 事件並在刪除失敗時重試。

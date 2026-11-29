@@ -1,6 +1,6 @@
 // host/tools/wallpaper-shots.mjs
 //
-// 桌布繪圖頁截圖與契約驗證指令稿（task 3.1；design.md D2／D7／D8）。以 headless Edge 載入
+// 桌布繪圖頁截圖與契約驗證指令稿（task 3.1；design.md D2／D7／D8）。以 chrome-headless-shell 載入
 // host/ui/wallpapers/<頁面>，等頁面的「畫完」訊號（`window.__wallpaper.phase`），
 // **從頁面 canvas 匯出 PNG**（不截整個視窗；headless viewport 比視窗小約 30px），
 // 對五種尺寸各輸出一張，並在稿內斷言：
@@ -186,7 +186,7 @@ function pngSize(bytes) {
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 /**
- * 開一個全新的 headless Edge 分頁、載入頁面、等畫完，把控制權交給 `fn`，結束後清理。
+ * 開一個全新的 chrome-headless-shell 分頁、載入頁面、等畫完，把控制權交給 `fn`，結束後清理。
  * @param {{ origin: string, pagePath: string, query: string, offline?: boolean,
  *           init?: string|null, blockUrlPart?: string|null }} o
  *   `offline`：攔截所有非本機請求；`init`：每次文件建立前先跑的腳本（假宿主用）；

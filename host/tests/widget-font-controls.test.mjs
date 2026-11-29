@@ -674,7 +674,7 @@ test('時鐘最小框高（160 CSS px）at_cap：內嵌提示會壓到置中的�
 });
 
 // ── Codex 審查修正輪：內嵌提示不得壓到標題或面板內容（幾何防護）───────────────────
-// 幾何本身由 host/tests/compare/verify-font-controls-geometry.mjs 在 headless Edge 量；這裡鎖住
+// 幾何本身由 host/tests/compare/verify-font-controls-geometry.mjs 在 chrome-headless-shell 量；這裡鎖住
 // widget.html 的判斷邏輯：提示的 rect 與 `.ttl`、或面板內 header 以外的子元素相交就不顯示。
 const LIST_PANEL = [
   ['header', '', '', [['div', 'ttl'], ['div', 'sub']]],

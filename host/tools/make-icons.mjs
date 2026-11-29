@@ -10,7 +10,7 @@
 // 以 tauri::include_image! 內嵌，系統匣與設定視窗圖示用）、docs/favicon.svg、docs/favicon.png。
 // 產生模式寫完 .ico 後也會重寫衍生檔；--verify 會逐位元組核對衍生檔與 .ico／SVG 一致。
 //
-// 流程：headless Edge（沿用 host/tests/compare/cdp.mjs，獨立 --user-data-dir、結束時只關自己啟動的
+// 流程：chrome-headless-shell（沿用 host/tests/compare/cdp.mjs，獨立 --user-data-dir、結束時只關自己啟動的
 // 那個行程）在頁面內以 <canvas> 用「精確尺寸」繪製 SVG 並匯出 PNG——不用 --screenshot：headless
 // Edge 的 viewport 比視窗小約 30px、寬度下限約 492px，精確像素量不準。SVG 根元素會先注入
 // width／height＝目標尺寸，讓瀏覽器直接以該尺寸向量點陣化（不是先畫大圖再縮）。透明背景保留 alpha。

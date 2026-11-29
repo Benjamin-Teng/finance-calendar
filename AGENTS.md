@@ -16,8 +16,13 @@
 
 ## 現況（v0.1.1）
 
-- **小工具**：時鐘、總經日曆、台股固定事件、台股動態事件、行情條，加五個保留擴充插槽 `custom1`–`custom5`；每個一個
-  獨立頂層視窗，可在設定視窗各自開關。架構見下節「桌面小工具宿主」。
+- **小工具**：時鐘、總經日曆、台股固定事件、台股動態事件、行情條，加五個保留擴充插槽 `custom1`–`custom5`（`custom1` 已是休市行事曆，
+  見下條）；每個一個獨立頂層視窗，可在設定視窗各自開關。架構見下節「桌面小工具宿主」。
+- **休市行事曆＝`custom1`**（change `holiday-calendar-widget`，預設關閉）：六個市場的年度休市表畫成月檢視或年檢視，可逐一開關市場。
+  顯示模組 `host/ui/widgets/custom1.js`，純邏輯在 `host/ui/holiday-calendar.mjs`；休市表讀內建 `wallpaper-config.default.json`
+  （與時鐘同源，不讀使用者檔案、不吃抓取快照）。偏好（檢視、市場）存該小工具 WebView2 資料夾的 `localStorage`，鍵 `fc-holiday-calendar`，
+  不進 `settings.json`；顯示期間不存，每次開啟回到今天。名稱「休市行事曆」、通道與縮放框沿用擴充插槽（`widgets.rs` 的 `custom_spec`），
+  預設格與開關不變。休市表沒涵蓋的日期不標示，並在底部提示涵蓋範圍。`custom2`–`custom5` 仍是空白插槽，驗收腳本以 `custom2` 代表空白插槽。
 - **時鐘＝六個交易所的當地時間**（change `clock-six-exchanges`）：左右兩欄各三格（左 JP／KR／TW、右 HK／UK／US；change `clock-two-column-layout`），每格是縮小的大時鐘：簡寫在時間左上角、當地時間
   （24 小時制）與日期（`YY-MM-DD`）；現貨正規盤（含開收盤集合競價）進行中那一格亮起、時間為白色，其餘灰色（午休、盤前盤後、期貨夜盤、
   週末、休市日、半日市收盤後）。計算在 `host/ui/exchange-clock.mjs`，沿用動態桌布的 `marketState` 與內建
@@ -123,7 +128,7 @@
     `noDataText` 選無資料文字；通道不是 `tw-events` 的擴充插槽不訂閱。
 - **擴充插槽接法**（design.md D5/D6）：接新資料源只動兩處——① `host/src/data.rs` 的通道註冊表
   （沿用某個 `customN` 通道，或加一行新通道＋對應 `DataSource` 實作）；② 把
-  `host/ui/widgets/customN.js` 換成實際顯示模組。核心、視窗管理、設定結構不需修改。小工具清單
+  `host/ui/widgets/customN.js` 換成實際顯示模組。核心、視窗管理、設定結構不需修改（`custom1` 已是休市行事曆專屬模組，接新資料源改用 `custom2`–`custom5`）。小工具清單
   有三份：`host/ui/registry.js` 只列 id、訂閱通道、預設開關與 `needsData`（內容完全來自抓取資料，見上；顯示模組依 id 載入
   `host/ui/widgets/<id>.js`）；版面欄位只在 Rust——`widgets.rs` 的 `WIDGET_SPECS`（id→通道、
   最小框／舒適框 `ZoomBox`，決定倍率與最小格數，公式在 `layout.rs` 的 `content_zoom`／`min_grid_size`）
@@ -428,6 +433,27 @@ Python 版是行為等價測試的 oracle（`tests/fetch_oracle/`、`host/tests/
   （9cc4dc5）。ARM64 架構偵測（design D8）：以
   `navigator.userAgentData.getHighEntropyValues(['architecture'])` 偵測，ARM 就把主按鈕換成 `-arm64.exe`，並保留兩個架構的
   文字連結；取不到時退回 x64。
+
+## OpenSpec 分流參數
+
+流程本體在 `~/.claude/guides/openspec-workflow.md`「執行路徑分流」；本節只提供本 repo 的兩份清單。
+
+- **模組**（一個項目算一個模組）：
+  - `host/src/` 第一層的 `.rs` 檔，連同同名子目錄（例：`fetch/`（入口 `fetch/mod.rs`）、`updater/`＋`updater.rs`、`desktop/`＋`desktop.rs`）；
+  - `host/ui/` 第一層的檔案（`common.js`、`widget.html`、`exchange-clock.mjs` 等各算一個）；
+  - `host/ui/widgets/`、`host/ui/wallpapers/`（含 `lib/` 與 `config/`）、`host/installer/`、`host/tools/`、`host/tests/`、
+    `.github/workflows/`、`docs/` 各算一個。
+- **高風險路徑**：
+  - 安全邊界：`host/src/widgets.rs`（`may_access_channel`、label 判定）、`host/src/data.rs`（通道註冊表）、
+    `host/capabilities/`、`host/tauri.conf.json`。
+  - 金融／數值計算：`host/src/fetch/`（行情昨收、融資維持率、休市日、處置期間）、`host/ui/common.js`
+    （`fixedOccurrences` 順延）、`host/ui/exchange-clock.mjs`、`host/ui/wallpapers/lib/astrolabe-sessions.mjs`、
+    `host/ui/wallpapers/config/wallpaper-config.default.json` 的 `holidays`。
+  - 並發與生命週期：`host/src/main.rs`、`host/src/updater/`、`host/src/updater.rs`、`host/src/wallpaper_coordinator*`、
+    `host/src/wallpaper_state*`、`host/src/wallpaper_render*`、`host/src/desktop/`、`host/src/fetch/scheduler.rs`、
+    `host/src/fetch/activity.rs`。
+  - 對外協定：`tw_events.json` 輸出格式（`host/src/fetch/output.rs` 等寫檔處）、`host/src/wallpaper_cli.rs` 的結束碼。
+  - 部署設定：`.github/workflows/`、`host/tools/package.ps1`、`host/installer/`、`host/Cargo.toml`、`host/tauri*.conf.json`。
 
 ## 待辦 / Backlog
 

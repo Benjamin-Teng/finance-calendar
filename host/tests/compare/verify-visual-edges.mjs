@@ -3,7 +3,7 @@
 //
 // 小工具視窗邊緣視覺檢查（visual fix：陰影被視窗邊緣裁成方框、行情條面板不填滿格子）。
 //
-// 每個小工具在宿主裡是一扇透明無邊框視窗、大小＝格子。本腳本以 headless Edge 透明背景
+// 每個小工具在宿主裡是一扇透明無邊框視窗、大小＝格子。本腳本以 chrome-headless-shell 透明背景
 // （CDP `Emulation.setDefaultBackgroundColorOverride` alpha=0）、用實機格子尺寸
 // （CDP `Emulation.setDeviceMetricsOverride`，device scale factor 依宿主 ZoomFactor 換算，見
 // 下方 WIDGETS；避開 headless viewport 比 --window-size 小的問題）開 `widget.html?w=<id>`（fixture 模式），截圖後以程式

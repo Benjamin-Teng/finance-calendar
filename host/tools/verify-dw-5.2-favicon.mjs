@@ -1,6 +1,6 @@
 // host/tools/verify-dw-5.2-favicon.mjs
 //
-// dynamic-wallpaper task 5.2：headless Edge（獨立 --user-data-dir，host/tests/compare/cdp.mjs）開
+// dynamic-wallpaper task 5.2：chrome-headless-shell（獨立 --user-data-dir，host/tests/compare/cdp.mjs）開
 // docs/index.html，確認每條 favicon 連結（rel 含 icon 與 apple-touch-icon）都指向可載入的圖檔、
 // 尺寸符合宣告；favicon 內容與統一圖示一致由 host/tests/ico.test.mjs 逐位元組核對。
 //
@@ -44,7 +44,7 @@ const PROBE_JS = `(async () => {
   return { title: document.title, links: out };
 })()`;
 
-const lines = [`dw-5.2 著陸頁 favicon 連結檢查  ${new Date().toISOString()}`, `頁面：docs/index.html（file://，headless Edge、獨立 user-data-dir）`];
+const lines = [`dw-5.2 著陸頁 favicon 連結檢查  ${new Date().toISOString()}`, `頁面：docs/index.html（file://，chrome-headless-shell、獨立 user-data-dir）`];
 let fail = 0;
 const edge = await launchEdge();
 let targetInfo;

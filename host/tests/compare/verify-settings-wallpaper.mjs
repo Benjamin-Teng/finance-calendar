@@ -18,7 +18,7 @@
 //   theme-<id>           各主題選中
 //
 // 用法：node host/tests/compare/verify-settings-wallpaper.mjs
-// headless Edge 由 cdp.mjs 以獨立 --user-data-dir 啟動，只關閉自己啟動的那一個。
+// chrome-headless-shell 由 cdp.mjs 以獨立 --user-data-dir 啟動，只關閉自己啟動的那一個。
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -249,7 +249,7 @@ async function run() {
   const server = await startServer(DEFAULT_FIXTURE);
   console.log(`${TAG} 本機伺服器：${server.url}（暫存目錄：${server.tmpRootDisplay}）`);
   const edge = await launchEdge();
-  console.log(`${TAG} headless Edge 已啟動，devtools port=${edge.port}`);
+  console.log(`${TAG} chrome-headless-shell 已啟動，devtools port=${edge.port}`);
   const failures = [];
   try {
     for (const s of scenarios) {

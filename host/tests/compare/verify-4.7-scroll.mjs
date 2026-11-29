@@ -6,7 +6,7 @@
 // （`.scrollctl.up`／`.scrollctl.dn`，已隨 Lively 版移除），捲軸平時隱藏、游標移入才顯示，
 // 且原生 `overflow-y:auto` 真的能被滾輪事件捲動（無殘留的 wheel handler 擋掉預設行為）。
 //
-// 用真正的 headless Edge（同 regression-macro-scroll.mjs 的理由：巢狀 DOM／CSS :hover
+// 用真正的 chrome-headless-shell（同 regression-macro-scroll.mjs 的理由：巢狀 DOM／CSS :hover
 // 偽類、捲軸樣式屬性都要在真正的瀏覽器引擎裡驗證，純 Node 模擬 DOM 做不到）。
 //
 // 每個小工具三項斷言：
@@ -23,7 +23,7 @@
 //      路由規則，那一段需要真正的 OS 層 SendInput＋未鎖定工作階段，留給
 //      human-checklist.md／待解鎖自動驗收（task-4.7-report.md 說明）。
 //
-// custom1（擴充插槽）另外只做斷言 1、2（內容量小，不保證可捲動，故不做斷言 3），
+// custom2（擴充插槽）另外只做斷言 1、2（內容量小，不保證可捲動，故不做斷言 3），
 // 確認共用的 `.scroll-area` 骨架也套用在插槽小工具上。
 
 import path from 'node:path';
@@ -40,7 +40,7 @@ const TARGETS = [
   { id: 'macro', assertScroll: true },
   { id: 'fixed', assertScroll: true },
   { id: 'dynamic', assertScroll: true },
-  { id: 'custom1', assertScroll: false },
+  { id: 'custom2', assertScroll: false },
 ];
 
 async function checkWidget(session, server, id, assertScroll) {
@@ -175,7 +175,7 @@ async function run() {
   const server = await startServer(DEFAULT_FIXTURE);
   console.log(`[verify-4.7] 本機伺服器：${server.url}（暫存目錄：${server.tmpRootDisplay}）`);
   const edge = await launchEdge();
-  console.log(`[verify-4.7] headless Edge 已啟動，devtools port=${edge.port}`);
+  console.log(`[verify-4.7] chrome-headless-shell 已啟動，devtools port=${edge.port}`);
 
   let pass = true;
   const target = await newTarget(edge.port, 'about:blank');

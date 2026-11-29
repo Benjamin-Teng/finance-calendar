@@ -275,7 +275,7 @@ async function runScenario(edge, scenario, opts) {
 async function runCompare(opts) {
   const scenarios = selectScenarios(opts);
   const edge = await launchEdge();
-  console.log(`[compare] headless Edge 已啟動，devtools port=${edge.port}；情境 ${scenarios.length} 個`);
+  console.log(`[compare] chrome-headless-shell 已啟動，devtools port=${edge.port}；情境 ${scenarios.length} 個`);
   let failed = 0;
   try {
     for (const scenario of scenarios) {

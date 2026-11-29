@@ -153,10 +153,16 @@ test('休市表：各市場各年度筆數（休市日／半日市）固定，�
   assert.deepEqual(count('TPE', '2027'), [19, 0]);
   assert.deepEqual(count('TYO', '2027'), [17, 0]);
   assert.deepEqual(count('SEL', '2027'), [16, 0]);
-  assert.deepEqual(count('HKG', '2027'), [12, 1]);
-  assert.equal(CFG.holidays.HKG['2027'].through, '2027-10-08', 'HKEX 2027 只公布到 10 月');
+  assert.deepEqual(count('HKG', '2027'), [13, 3]);
+  assert.equal(CFG.holidays.HKG['2027'].through, '2027-12-31', 'HKEX 2027 的 11–12 月取自 Holiday Schedule 頁');
   assert.deepEqual(count('LON', '2027'), [8, 2]);
   assert.deepEqual(count('NYC', '2027'), [10, 1]);
+
+  // 2028：2026-11-28 只有 KRX、LSE、NYSE 已公布（JPX、HKEX、TWSE 未公布，不收）
+  assert.deepEqual(count('SEL', '2028'), [17, 0]);
+  assert.deepEqual(count('LON', '2028'), [8, 2]);
+  assert.deepEqual(count('NYC', '2028'), [9, 2]);
+  for (const id of ['TPE', 'TYO', 'HKG']) assert.equal(count(id, '2028'), null, `${id} 2028 尚未公布`);
 });
 
 test('休市表：幾個關鍵日期（官方頁面原文核對過）', () => {
@@ -168,6 +174,10 @@ test('休市表：幾個關鍵日期（官方頁面原文核對過）', () => {
   assert.equal(find('LON', '2026-12-31').close, '12:30');
   assert.equal(find('HKG', '2026-12-24').close, '12:00');
   assert.equal(find('HKG', '2026-12-31').close, '12:00');
+  assert.equal(find('HKG', '2027-12-27').name, '聖誕節後第一個平日');
+  assert.equal(find('HKG', '2027-12-24').close, '12:00');
+  assert.equal(find('LON', '2028-12-22').close, '12:30');
+  assert.equal(find('NYC', '2028-07-03').close, '13:00');
   assert.equal(find('TPE', '2026-02-17').name, '農曆春節');
   assert.equal(find('SEL', '2026-12-31').name, '年終休市');
   assert.equal(find('TYO', '2026-01-02').name, '年始休市');

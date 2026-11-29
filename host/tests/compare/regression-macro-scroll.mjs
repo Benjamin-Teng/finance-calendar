@@ -7,7 +7,7 @@
 // render() 開頭 `list.innerHTML = ''` 清空整份清單、結尾又把 scrollTop 拉回第一筆未發生
 // 事件——Codex 用 Node 模擬 DOM 重現：scrollTop=400 後觸發計時回呼變 86。
 //
-// 用真正的 headless Edge（不是手刻 DOM／HTML parser）：macro.js 產生的 HTML 有 <li>／
+// 用真正的 chrome-headless-shell（不是手刻 DOM／HTML parser）：macro.js 產生的 HTML 有 <li>／
 // <div class="dayhead">等巢狀結構，若要在純 Node 環境正確模擬 querySelector／
 // insertAdjacentHTML／scrollTop 這些行為，等於要重寫一個小型瀏覽器引擎——不如直接用
 // 這個 repo 既有的零安裝 CDP 骨架（cdp.mjs／serve.mjs，同 host/tests/compare/README.md
@@ -35,6 +35,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 import { launchEdge, newTarget, closeTarget, CDPTarget, waitForPageCondition, evaluate } from './cdp.mjs';
+import { taipeiDateStr, buildOverrideScript } from './capture-utils.mjs';
+import { DEFAULT_TODAY } from './scenarios.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -53,7 +55,7 @@ async function run() {
   const server = await startServer(DEFAULT_FIXTURE);
   console.log(`[regression] 本機伺服器：${server.url}（暫存目錄：${server.tmpRootDisplay}）`);
   const edge = await launchEdge();
-  console.log(`[regression] headless Edge 已啟動，devtools port=${edge.port}`);
+  console.log(`[regression] chrome-headless-shell 已啟動，devtools port=${edge.port}`);
 
   let pass = true;
   const target = await newTarget(edge.port, 'about:blank');
@@ -61,6 +63,13 @@ async function run() {
   try {
     await session.connect();
     await session.send('Page.enable');
+    // 初次載入固定在與 compare.mjs 相同的時刻與時區：fixture 的事件日期是固定的，用真實時間跑，
+    // 等事件全部過期後斷言 3 就找不到「尚未過去的事件」。
+    const fixedMs = Date.parse(DEFAULT_TODAY);
+    await session.send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Taipei' });
+    await session.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: buildOverrideScript(fixedMs, taipeiDateStr(fixedMs)),
+    });
     await session.send('Page.addScriptToEvaluateOnNewDocument', { source: CAPTURE_TIMERS_SCRIPT });
     await session.send('Page.navigate', {
       url: `${server.url}/new/widget.html?w=macro&fixtures=/fixtures/`,

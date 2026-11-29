@@ -117,7 +117,7 @@ async function verifyEmptyHeightZero(edge, serverUrl) {
 
 async function run() {
   const edge = await launchEdge();
-  console.log(`[verify-quotes-pause] headless Edge 已啟動，devtools port=${edge.port}`);
+  console.log(`[verify-quotes-pause] chrome-headless-shell 已啟動，devtools port=${edge.port}`);
   let failures = [];
   try {
     const serverA = await startServer(DEFAULT_FIXTURE);

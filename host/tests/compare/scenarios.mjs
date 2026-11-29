@@ -87,6 +87,12 @@ export const SCENARIOS = [
     fixture: 'fixtures/tw-events-empty-quotes.json',
     note: '沒有行情資料時不輸出任何文字',
   },
+  {
+    name: 'holiday-calendar',
+    widget: 'custom1',
+    today: '2026-12-01T10:00:00+08:00',
+    note: '休市行事曆預設偏好（月檢視、六市場全開）：12/24 半日市、12/25 多市場休市、12/31 年末',
+  },
 ];
 
 export const WIDGET_IDS = [...new Set(SCENARIOS.map((s) => s.widget))];

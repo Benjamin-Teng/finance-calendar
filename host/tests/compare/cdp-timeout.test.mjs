@@ -6,7 +6,7 @@
 // 卡住，`waitForPageCondition()` 外層的 timeoutMs 也救不了（它正在 await 那筆永遠不會
 // resolve 的指令，沒有機會重新檢查時間），最終讓驗收程序進不到 finally 清理。
 //
-// 不依賴真的 headless Edge：起一個最小的 raw WebSocket handshake server（純 node:http＋
+// 不依賴真的 chrome-headless-shell：起一個最小的 raw WebSocket handshake server（純 node:http＋
 // node:crypto，不裝任何套件），只做 101 handshake、不解析/回覆任何 frame——這樣「連線
 // 建立成功但永遠沒有回覆」（情境 A）與「連線中途被砍斷」（情境 B）都能在一兩秒內、
 // 確定性地重現，不用等真的瀏覽器卡死。

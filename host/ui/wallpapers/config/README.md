@@ -150,16 +150,16 @@ schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `
   不會蓋掉其他年度。補**既有**年度的 `days` 時，陣列整份取代，且要依第 5 點同時給 `through`。
 - `markets[]`、`orderSeasons[]`、各詞庫是陣列，使用者一旦提供就整份取代（可以刪項目）。
 
-## 休市表的官方出處（查證日期 2026-10-02）
+## 休市表的官方出處（查證日期 2026-10-02，2026-11-28 複查並補 2027 年底與 2028 年）
 
-| 市場 | 官方來源 | 2026 | 2027 |
-|---|---|---|---|
-| TPE（TWSE＋TAIFEX） | 證交所「市場開休市日期」：openapi `https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule`；網頁 `https://www.twse.com.tw/zh/trading/holiday.html` | 全收（18 筆休市） | **未收**：查詢 `date=2027` 回「116 年」但 0 筆，尚未公布 |
-| TYO（JPX） | 日本取引所グループ「営業時間・休業日一覧」`https://www.jpx.co.jp/corporate/about-jpx/calendar/index.html`（英文 `/english/corporate/about-jpx/calendar/index.html`） | 全收（19 筆） | 全收（17 筆），頁面已公布 |
-| SEL（KRX） | 한국거래소 휴장일 `https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp`，資料取自頁面 API `POST https://open.krx.co.kr/contents/OPN/99/OPN99000001.jspx`（`bld=MKD/01/0110/01100305/mkd01100305_01`、`search_bas_yy`） | 全收（17 筆） | 收（16 筆）。**待複核**（`verified: false`）：API 已回傳，但官網年度下拉選單只到 2026 |
-| HKG（HKEX） | HKEX Calendar `https://www.hkex.com.hk/News/HKEX-Calendar?sc_lang=en`（資料內嵌於頁面）；半日市收盤時間 `https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en` | 全收（14 筆休市＋3 筆半日市） | **部分收**：頁面只涵蓋至 2027-10-08（`through` 即此日）；**11–12 月待查證** |
-| LON（LSE） | LSE「Business days」`https://www.londonstockexchange.com/equities-trading/business-days`（JS 渲染）；2026 年 8 月前已從該頁消失的日期取自其連結的結算日曆 `https://docs.londonstockexchange.com/sites/default/files/documents/settlement-calendar-to-1-jan-2027-v2.xlsx`（CREST GBP 欄，文件更新於 2026-01-28） | 全收（8 筆休市＋2 筆半日市） | 全收（8＋2），頁面已公布 |
-| NYC（NYSE） | NYSE「Holidays & Trading Hours」`https://www.nyse.com/markets/hours-calendars`（JS 渲染，列 2026–2028） | 全收（10＋2） | 全收（10＋1） |
+| 市場 | 官方來源 | 2026 | 2027 | 2028 |
+|---|---|---|---|---|
+| TPE（TWSE＋TAIFEX） | 證交所「市場開休市日期」：openapi `https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule`；網頁 `https://www.twse.com.tw/zh/trading/holiday.html` | 全收（18 筆休市） | 全收（19 筆），2026-11-14 公布 | **未收**：`date=20280101` 回「117 年」但 0 筆，尚未公布 |
+| TYO（JPX） | 日本取引所グループ「営業時間・休業日一覧」`https://www.jpx.co.jp/corporate/about-jpx/calendar/index.html`（英文 `/english/corporate/about-jpx/calendar/index.html`） | 全收（19 筆） | 全收（17 筆），頁面已公布 | **未收**：休業日一覽只到 2027 年 |
+| SEL（KRX） | 한국거래소 휴장일 `https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp`，資料取自頁面 API `POST https://open.krx.co.kr/contents/OPN/99/OPN99000001.jspx`（`bld=MKD/01/0110/01100305/mkd01100305_01`、`search_bas_yy`） | 全收（17 筆） | 收（16 筆）。**待複核**（`verified: false`）：2026-11-28 複查 API 結果不變，年底 KRX 正式公告後再核 | 收（17 筆）。**待複核**：API 已回傳，2028-04-12 國會議員選舉日尚未列入 |
+| HKG（HKEX） | HKEX Calendar `https://www.hkex.com.hk/News/HKEX-Calendar?sc_lang=en`（資料內嵌於頁面）；半日市收盤時間 `https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en` | 全收（14 筆休市＋3 筆半日市） | 全收（13＋3）：10-08 前取自 HKEX Calendar，11–12 月取自 HKEX「Trading Calendar and Holiday Schedule」`https://www.hkex.com.hk/Services/Trading/Derivatives/Overview/Trading-Calendar-and-Holiday-Schedule?sc_lang=en`（Updated 31 Jul 2026） | **未收**：HKEX 與香港政府都尚未公布 |
+| LON（LSE） | LSE「Business days」`https://www.londonstockexchange.com/equities-trading/business-days`（JS 渲染）；2026 年 8 月前已從該頁消失的日期取自其連結的結算日曆 `https://docs.londonstockexchange.com/sites/default/files/documents/settlement-calendar-to-1-jan-2027-v2.xlsx`（CREST GBP 欄，文件更新於 2026-01-28） | 全收（8 筆休市＋2 筆半日市） | 全收（8＋2），頁面已公布 | 全收（8＋2）；網址已轉到 `https://www.londonstockexchange.com/en/resources/markets-products/business-days` |
+| NYC（NYSE） | NYSE「Holidays & Trading Hours」`https://www.nyse.com/markets/hours-calendars`（JS 渲染，列 2026–2028） | 全收（10＋2） | 全收（10＋1） | 全收（9＋2）；網址已轉到 `https://www.nyse.com/trade/hours-calendars` |
 
 ### 待查證與已知限制
 
@@ -175,7 +175,7 @@ spec 要求「休市表缺少下一年度資料且距年底不足 30 天時，�
 
 1. 逐一開上表的官方來源，看下一年度是否已公布。證交所先以 `date=<西元年>` 查詢，回 0 筆就是未公布。
 2. 只收週一至週五的休市日與半日市；名稱用台灣慣用譯名；每筆填 `src`，並在 `holidaySources` 補上（或沿用）出處與查證日期。
-3. 該年度資料不完整時（如 HKEX 只公布到 10 月），`through` 填已公布的最後日期，**不要填 12-31**；資料待複核時加 `verified: false`。
+3. 該年度資料不完整時（例：2026-10 時 HKEX 只公布到 2027 年 10 月），`through` 填已公布的最後日期，**不要填 12-31**；資料待複核時加 `verified: false`。
 4. 官方頁面沒給的不要靠第三方網站或記憶補；未公布就不收，並在本檔「待查證」註明。
 5. 跑上面兩個驗證指令；有改動筆數時同步更新 `config-default.test.mjs` 的筆數表。
 6. 使用者端：自己的 `wallpaper-config.json` 只需補新年度的 `holidays.<市場>.<年度>`（含 `through` 與 `days`），其餘由預設值補齊。

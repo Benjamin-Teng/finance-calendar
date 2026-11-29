@@ -2,9 +2,9 @@
 // host/tests/compare/verify-font-controls-geometry.mjs
 //
 // 編輯版面字級控制的幾何檢查（widget-font-scale-per-widget task 4.1 修正輪；design.md Risks「控制
-// 不擋面板標題文字」）。headless Edge 開 `widget.html?w=<id>`（fixture 模式、deviceScaleFactor 1、
+// 不擋面板標題文字」）。chrome-headless-shell 開 `widget.html?w=<id>`（fixture 模式、deviceScaleFactor 1、
 // 無 ZoomFactor：CSS viewport＝下列寬高），進入編輯版面（解鎖），在頁面內量：
-//   - 清單類（macro／fixed／dynamic／custom1）：`.font-row`（按鈕列）與 `.panel > header > .ttl`
+//   - 清單類（macro／fixed／dynamic／custom2）：`.font-row`（按鈕列）與 `.panel > header > .ttl`
 //     的 bounding rect 不相交；寬度取各自的最小寬（WIDGET_SPECS 的 min_width）與設計寬
 //     （comfort_width），高度取最小框高。
 //   - 時鐘：`.font-row` 與六列 `.xrow`（change clock-six-exchanges）不相交。各列是固定欄寬的 grid，
@@ -49,9 +49,9 @@ export function customZoomBox() {
 }
 
 export function cases() {
-  const boxes = { ...widgetZoomBoxes(), custom1: customZoomBox() };
+  const boxes = { ...widgetZoomBoxes(), custom2: customZoomBox() };
   const out = [];
-  for (const id of ['macro', 'fixed', 'dynamic', 'custom1']) {
+  for (const id of ['macro', 'fixed', 'dynamic', 'custom2']) {
     const b = boxes[id];
     for (const [label, w] of [
       ['min', b.minWidth],

@@ -25,6 +25,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PATH = path.join(HERE, '..', '..', 'ui', 'wallpapers', 'config', 'wallpaper-config.default.json');
 const CFG = JSON.parse(readFileSync(DEFAULT_PATH, 'utf8'));
 const clone = (v) => JSON.parse(JSON.stringify(v));
+/** 測語意用的固定資料：預設檔的副本，HKG 2027 截到 2027-10-08（HKEX 曾只公布到這天），不隨內建表更新而變。 */
+const partialHk = () => {
+  const cfg = clone(CFG);
+  const y = cfg.holidays.HKG['2027'];
+  y.through = '2027-10-08';
+  y.days = y.days.filter((d) => d.date <= '2027-10-08');
+  return cfg;
+};
 
 // ── 預設檔本身 ─────────────────────────────────────────────────────────────────────────
 
@@ -64,7 +72,7 @@ test('holidayOnAt：以交易所當地日期查表，不是台北或本機日期
 // ── 裁定 b、c：明列一律生效；through 之後未列＝未知（畫成交易日） ──────────────────────────
 
 test('holidayOn：明列的日期不受 through 限制；未列且晚於 through 為 unknown；through 之內未列為 open', () => {
-  const cfg = clone(CFG);
+  const cfg = partialHk();
   // HKG 2027 through = 2027-10-08：之內未列＝open，之後未列＝unknown
   assert.equal(holidayOn(cfg, 'HKG', '2027-10-07').status, 'open');
   assert.equal(holidayOn(cfg, 'HKG', '2027-10-11').status, 'unknown');
@@ -83,7 +91,8 @@ test('mergeConfig：使用者補 through 之後的休市日、沒寫 through，�
   const user = {
     holidays: { HKG: { 2027: { days: [{ date: '2027-12-27', name: '聖誕節翌日' }] } } },
   };
-  const { value, warnings } = mergeConfig(CFG, user);
+  const base = partialHk();
+  const { value, warnings } = mergeConfig(base, user);
   assert.deepEqual(warnings, []);
   // days 是陣列、整份取代：使用者那一筆還在；through 由預設補上（2027-10-08）
   assert.equal(value.holidays.HKG['2027'].through, '2027-10-08');
@@ -96,7 +105,7 @@ test('mergeConfig：使用者補 through 之後的休市日、沒寫 through，�
   assert.match(w[0], /config\.holidays\.HKG\.2027.*晚於 through.*延伸/);
   // 使用者同時延伸 through → 無警告
   user.holidays.HKG['2027'].through = '2027-12-31';
-  const ok = mergeConfig(CFG, user).value;
+  const ok = mergeConfig(base, user).value;
   assert.deepEqual(validateThemeConfig(ok), []);
 });
 
@@ -114,18 +123,20 @@ test('mergeConfig：使用者新增整個新年度（含自己的 through）不�
 // ── 裁定 d：年底提醒 ───────────────────────────────────────────────────────────────────
 
 test('holidayExpiryReminder：距 12/31 不足 30 天（12/02 起）且最晚 through 早於明年 12/31 才提醒', () => {
-  // 預設檔：HKG 2027 只到 10-08、其餘市場 2027 完整
-  assert.deepEqual(holidayExpiryReminder(CFG, '2026-12-05').sort(), ['HKG']);
-  assert.deepEqual(holidayExpiryReminder(CFG, '2026-12-02').sort(), ['HKG'], '12/02 距 12/31 29 天，不足 30 天，提醒');
-  assert.deepEqual(holidayExpiryReminder(CFG, '2026-12-01'), [], '12/01 距 12/31 剛好 30 天，不算「不足」，不提醒');
-  assert.deepEqual(holidayExpiryReminder(CFG, '2026-11-30'), [], '距年底 31 天，不提醒');
-  assert.deepEqual(holidayExpiryReminder(CFG, '2026-06-15'), []);
-  // 2027 年底：所有市場都沒有 2028 → 全部提醒
-  assert.equal(holidayExpiryReminder(CFG, '2027-12-20').length, 6);
+  // HKG 2027 只到 10-08、其餘市場 2027 完整
+  const partial = partialHk();
+  assert.deepEqual(holidayExpiryReminder(partial, '2026-12-05').sort(), ['HKG']);
+  assert.deepEqual(holidayExpiryReminder(partial, '2026-12-02').sort(), ['HKG'], '12/02 距 12/31 29 天，不足 30 天，提醒');
+  assert.deepEqual(holidayExpiryReminder(partial, '2026-12-01'), [], '12/01 距 12/31 剛好 30 天，不算「不足」，不提醒');
+  assert.deepEqual(holidayExpiryReminder(partial, '2026-11-30'), [], '距年底 31 天，不提醒');
+  assert.deepEqual(holidayExpiryReminder(partial, '2026-06-15'), []);
   // 使用者補齊後不再提醒
-  const cfg = clone(CFG);
+  const cfg = clone(partial);
   cfg.holidays.HKG['2027'].through = '2027-12-31';
   assert.deepEqual(holidayExpiryReminder(cfg, '2026-12-05'), []);
+  // 內建預設檔：2027 年各市場都完整，今年年底不提醒；2027 年底只剩還沒有 2028 年資料的市場
+  assert.deepEqual(holidayExpiryReminder(CFG, '2026-12-05'), []);
+  assert.deepEqual(holidayExpiryReminder(CFG, '2027-12-20').sort(), ['HKG', 'TPE', 'TYO']);
   // 壞輸入不拋錯
   assert.deepEqual(holidayExpiryReminder(CFG, 'garbage'), []);
   assert.deepEqual(holidayExpiryReminder(undefined, '2026-12-05'), []);
@@ -133,8 +144,11 @@ test('holidayExpiryReminder：距 12/31 不足 30 天（12/02 起）且最晚 th
 
 // ── 裁定 5：待複核旗標 ────────────────────────────────────────────────────────────────
 
-test('unverifiedHolidayYears：KRX 2027 標為待複核，其餘年度視為已核對', () => {
-  assert.deepEqual(unverifiedHolidayYears(CFG), [{ market: 'SEL', year: '2027' }]);
+test('unverifiedHolidayYears：KRX 2027、2028 標為待複核，其餘年度視為已核對', () => {
+  assert.deepEqual(unverifiedHolidayYears(CFG), [
+    { market: 'SEL', year: '2027' },
+    { market: 'SEL', year: '2028' },
+  ]);
   assert.equal(CFG.holidays.SEL['2027'].through, '2027-12-31', 'through 照官方資料，不因待複核而縮短');
   assert.deepEqual(unverifiedHolidayYears({}), []);
 });

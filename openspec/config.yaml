@@ -16,15 +16,13 @@ context: |
   - Markdown：markdownlint-cli2（在 repo 根目錄執行，吃 .markdownlint-cli2.jsonc）
   - diff 審查一律 Codex adversarial-review
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  specs:
+    - 主規格（openspec/specs/<capability>/spec.md）還不存在的 capability，delta 只用 ## ADDED Requirements，並寫一段 ## Purpose。
+  tasks:
+    - 標題下第一行寫執行路徑，格式見 ~/.claude/guides/openspec-workflow.md「執行路徑分流」。
+    - 每個核取方塊行結尾標對應的 requirement：（需求：<Requirement 名稱>）或（infra）。
+    - 每個 Scenario 至少一個寫測試的 task，標明測試位置：Rust 寫（測試：host/src/<檔名>.rs::<測試函式名>），前端寫（測試：host/tests/<檔名>.test.mjs::<test 名稱>）。
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.

@@ -1000,3 +1000,374 @@ body.font-controls-shown .panel > header > .sub {
     gap: 6px;
   }
 }
+
+/* ── 休市行事曆（custom1；change holiday-calendar-widget design.md D4／D5） ─────────────────────────
+   市場色：色相沿用動態桌布 wallpaper-config.default.json 的 markets[].color（東京玫瑰、首爾紫、台北青綠、
+   香港橘、倫敦藍、紐約銀白），只微調明度：對面板底色 #0d1320 的對比 6.4:1（JP）到 15:1（US），
+   六色色相彼此相距夠遠。休市＝實心色塊、半日市＝同色外框。今天用強調色外框，與市場色不混。
+   最小框（239 × 136）下：頂列一行、按鈕列一行，兩者合計 56 CSS px，捲動區至少 62 px（面板 120 的一半以上）；
+   按鈕列頂端在 y≥39，低於編輯版面的字級鈕底緣（10＋28＝38），兩者不重疊。 */
+:root {
+  --mk-jp: #ee6f88;
+  --mk-kr: #a88ff5;
+  --mk-tw: #3fc2ab;
+  --mk-hk: #f0974f;
+  --mk-uk: #72adf2;
+  --mk-us: #e2e7f4;
+}
+
+.mk-JP {
+  --mk: var(--mk-jp);
+}
+.mk-KR {
+  --mk: var(--mk-kr);
+}
+.mk-TW {
+  --mk: var(--mk-tw);
+}
+.mk-HK {
+  --mk: var(--mk-hk);
+}
+.mk-UK {
+  --mk: var(--mk-uk);
+}
+.mk-US {
+  --mk: var(--mk-us);
+}
+
+.hcal > header {
+  --header-pad-x: 12px;
+  padding: 7px var(--header-pad-x) 0;
+  border-bottom: 0;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.hcal > header > .ttl {
+  font-size: 15px;
+  line-height: 19px;
+  gap: 6px;
+}
+
+.hcal > header > .ttl::before {
+  width: 7px;
+  height: 7px;
+}
+
+.hcal > header > .sub {
+  font-size: 12px;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hc-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.hc-nav,
+.hc-views {
+  display: flex;
+  gap: 3px;
+}
+
+.hcal button {
+  flex: none;
+  height: 20px;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hcal button:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.hc-view.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.hc-body {
+  padding: 6px 10px 8px;
+}
+
+.hc-markets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.hcal .hc-mk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-sw {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--mk);
+}
+
+.hc-mk .hc-code {
+  color: var(--mk);
+}
+
+.hcal .hc-mk.off {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: transparent;
+}
+
+.hc-mk.off .hc-sw {
+  background: var(--faint);
+}
+
+.hc-mk.off .hc-code {
+  color: var(--faint);
+}
+
+/* 月格：7 欄，第一列是星期。 */
+.hc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.hc-wd {
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--dim);
+}
+
+.hc-cell {
+  min-height: 28px;
+  padding: 2px 3px 3px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hc-d {
+  font-size: 11px;
+  line-height: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-cell.weekend {
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.hc-cell.weekend .hc-d {
+  color: var(--faint);
+}
+
+.hc-cell.out {
+  opacity: 0.35;
+}
+
+.hc-cell.today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.hc-cell.today .hc-d {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hc-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.hc-m {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  flex: none;
+}
+
+.hc-m.closed {
+  background: var(--mk);
+}
+
+.hc-m.half {
+  box-shadow: inset 0 0 0 1.5px var(--mk);
+}
+
+/* 本月清單 */
+.hc-list {
+  list-style: none;
+  margin-top: 8px;
+}
+
+.hc-li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.hc-ld {
+  flex: none;
+  min-width: 62px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-items {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hc-it {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.hc-ic {
+  flex: none;
+  min-width: 18px;
+  font-weight: 700;
+  color: var(--mk);
+}
+
+.hc-ih {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-empty {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* 年檢視：十二個小月曆，依寬度 2、3 或 4 欄。 */
+.hc-year {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 8px;
+}
+
+/* 日期數字 9px：每格至少約 11 px 寬才放得下兩位數，所以最窄時排 2 欄、320 起 3 欄、420 起 4 欄。 */
+@media (width >= 320px) {
+  .hc-year {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (width >= 420px) {
+  .hc-year {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.hc-ymt {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dim);
+  margin-bottom: 1px;
+}
+
+.hc-yg {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+
+.hc-yd {
+  font-size: 9px;
+  line-height: 12px;
+  white-space: nowrap;
+  text-align: center;
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.hc-yd.weekend {
+  color: var(--faint);
+}
+
+.hc-yd.hol {
+  color: #0d1320;
+  font-weight: 700;
+}
+
+.hc-yd.single {
+  background: var(--mk);
+}
+
+.hc-yd.n1 {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
+}
+.hc-yd.n2 {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.hc-yd.n3 {
+  background: color-mix(in srgb, var(--accent) 72%, transparent);
+}
+.hc-yd.n4 {
+  background: color-mix(in srgb, var(--accent) 84%, transparent);
+}
+.hc-yd.n5 {
+  background: color-mix(in srgb, var(--accent) 93%, transparent);
+}
+.hc-yd.n6 {
+  background: var(--accent);
+}
+
+.hc-yd.today {
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+.hc-notes {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dim);
+}
+
+.hc-notes[hidden] {
+  display: none;
+}
+
+.hc-note.warn {
+  color: var(--accent);
+}

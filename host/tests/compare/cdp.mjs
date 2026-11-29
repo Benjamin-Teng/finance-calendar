@@ -4,37 +4,69 @@
 // （`node -e "console.log(typeof WebSocket, typeof fetch)"` 實測皆為 function，2026-09-28），
 // 不裝任何 npm 套件——見 README.md「零安裝方案的選擇」一節的理由。
 //
-// 只實作對照測試會用到的最小子集：啟動/關閉 headless Edge、開/關一個 target、對單一 target
+// 只實作對照測試會用到的最小子集：啟動/關閉 chrome-headless-shell、開/關一個 target、對單一 target
 // 的 devtools websocket 送 CDP 指令。刻意不走 Target.attachToTarget 的 flatten session 模式
 // （browser-level websocket＋sessionId）：每個 target 自己的 `webSocketDebuggerUrl` 本來就是
 // 專屬於該 target 的 devtools 端點，直接連上去送 Page／Runtime／Emulation 指令不需要
 // sessionId，這是 CDP 最基本的「連到單一分頁」用法，比 flatten session 少一層間接。
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// headless Edge 執行檔候選路徑（依 preflight.md／AGENTS.md「不寫死 x64 專屬假設」，兩個安裝
-// 位置都檢查；ARM64 機器上 Edge 是原生安裝，安裝路徑慣例相同，不受影響）。
-const EDGE_CANDIDATES = [
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-];
+// 測試瀏覽器＝Playwright 的 chrome-headless-shell（安裝：`npx playwright install chromium --only-shell`）。
+// 不用 headless Edge／Chrome／完整版 Chromium：本機每啟動一次它們，Windows 就記一次密碼錯誤，
+// 10 分鐘內 10 次會鎖住帳號（全域 hook block-headless-browser.mjs 會擋）；chrome-headless-shell 不會觸發。
+// 安裝位置：%LOCALAPPDATA%\ms-playwright\chromium_headless_shell-<版號>\chrome-headless-shell-win64\，
+// 有多個版號時取數字最大的；版號目錄底下的子目錄名稱不寫死（逐一找含執行檔的那個）。
+// 覆寫：環境變數 FC_COMPARE_BROWSER_PATH（舊名 FC_COMPARE_EDGE_PATH 仍接受）指向執行檔。
+const SHELL_DIR_RE = /^chromium_headless_shell-(\d+)$/;
 
-export function findEdge() {
-  for (const p of EDGE_CANDIDATES) {
-    if (existsSync(p)) return p;
+export function findHeadlessShell(env = process.env) {
+  const roots = [
+    env.PLAYWRIGHT_BROWSERS_PATH,
+    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'ms-playwright'),
+  ].filter(Boolean);
+  const tried = [];
+  for (const root of roots) {
+    let names = [];
+    try {
+      names = readdirSync(root);
+    } catch {
+      tried.push(root);
+      continue;
+    }
+    const versions = names
+      .map((n) => SHELL_DIR_RE.exec(n))
+      .filter(Boolean)
+      .sort((x, y) => Number(y[1]) - Number(x[1]));
+    for (const m of versions) {
+      const dir = path.join(root, m[0]);
+      let subs = [];
+      try {
+        subs = readdirSync(dir).filter((n) => n.startsWith('chrome-headless-shell'));
+      } catch {
+        // 目錄讀不到就看下一個版號。
+      }
+      for (const sub of subs) {
+        const exe = path.join(dir, sub, 'chrome-headless-shell.exe');
+        if (existsSync(exe)) return exe;
+        tried.push(exe);
+      }
+      if (subs.length === 0) tried.push(path.join(dir, 'chrome-headless-shell*'));
+    }
+    if (versions.length === 0) tried.push(path.join(root, 'chromium_headless_shell-*'));
   }
   throw new Error(
-    `找不到 msedge.exe（已檢查：${EDGE_CANDIDATES.join('、')}）。若安裝路徑不同，` +
-      '請設定環境變數 FC_COMPARE_EDGE_PATH 指向 msedge.exe。',
+    `找不到 chrome-headless-shell.exe（已檢查：${tried.join('、') || '無 LOCALAPPDATA'}）。` +
+      '請執行 `npx playwright install chromium --only-shell`，或設定環境變數 FC_COMPARE_BROWSER_PATH 指向執行檔。',
   );
 }
 
-function resolveEdgePath() {
-  return process.env.FC_COMPARE_EDGE_PATH || findEdge();
+function resolveBrowserPath() {
+  return process.env.FC_COMPARE_BROWSER_PATH || process.env.FC_COMPARE_EDGE_PATH || findHeadlessShell();
 }
 
 async function waitFor(fn, { timeoutMs = 10000, intervalMs = 100, label = 'condition' } = {}) {
@@ -53,16 +85,20 @@ async function waitFor(fn, { timeoutMs = 10000, intervalMs = 100, label = 'condi
 }
 
 /**
- * 啟動一個獨立的 headless Edge（獨立 --user-data-dir，避免附掛到既有 Edge 實例——
- * global-constraints.md「headless Edge、獨立 --user-data-dir」）。
+ * 啟動一個獨立的 chrome-headless-shell（獨立 --user-data-dir，避免附掛到既有的瀏覽器實例）。
+ * 函式名沿用 launchEdge（呼叫端眾多）；launchBrowser 是同一個函式。
  *
- * `--remote-debugging-port=0` 讓 Edge 自己選一個可用埠，實際埠號寫在
+ * `--remote-debugging-port=0` 讓瀏覽器自己選一個可用埠，實際埠號寫在
  * `<user-data-dir>/DevToolsActivePort` 檔案第一行——比自己找可用埠再指定更可靠
- * （自己找埠有「找到後、Edge 啟動前被別的行程搶走」的競態）。
+ * （自己找埠有「找到後、瀏覽器啟動前被別的行程搶走」的競態）。
  */
 export async function launchEdge() {
-  const exe = resolveEdgePath();
-  const userDataDir = await mkdtemp(path.join(tmpdir(), 'fc-compare-edge-'));
+  return launchBrowser();
+}
+
+export async function launchBrowser() {
+  const exe = resolveBrowserPath();
+  const userDataDir = await mkdtemp(path.join(tmpdir(), 'fc-compare-browser-'));
   const proc = spawn(
     exe,
     [
@@ -87,7 +123,7 @@ export async function launchEdge() {
   const portFile = path.join(userDataDir, 'DevToolsActivePort');
   const port = await waitFor(
     async () => {
-      if (exited) throw new Error(`msedge 提前結束（code=${exited.code} signal=${exited.signal}）`);
+      if (exited) throw new Error(`瀏覽器提前結束（code=${exited.code} signal=${exited.signal}）`);
       if (!existsSync(portFile)) return null;
       const text = await readFile(portFile, 'utf8');
       const line = text.split('\n')[0]?.trim();
@@ -162,7 +198,7 @@ export async function closeTarget(port, id) {
  * close/error 也不會拒絕 pending 指令——頁面卡死（連線還活著、永遠不回覆）或連線中途
  * 被砍斷時，pending 的 promise 永遠不會 settle，`waitForPageCondition()` 外層的
  * timeoutMs 救不了（它正 await 那筆指令，沒機會重新檢查時間），整支對照測試會卡住、
- * 進不到 finally 清理 headless Edge／暫存目錄。對策：① 每筆指令自己帶逾時，逾時就從
+ * 進不到 finally 清理 chrome-headless-shell／暫存目錄。對策：① 每筆指令自己帶逾時，逾時就從
  * `pending` 移除並 reject；② WebSocket `close`／`error` 時把所有還在等的 pending 全部
  * reject、並記住「已關閉」讓後續 `send()` 直接 reject（不再假裝還能送）；③ 連線建立
  * （`ready`）本身也加逾時，不再無限等 `open`。重現與回歸測試見
