@@ -357,6 +357,106 @@
             "src": "twse-2026"
           }
         ]
+      },
+      "2027": {
+        "through": "2027-12-31",
+        "days": [
+          {
+            "date": "2027-01-01",
+            "name": "開國紀念日",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-02",
+            "name": "農曆春節前休市",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-03",
+            "name": "農曆春節前休市",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-04",
+            "name": "農曆春節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-05",
+            "name": "農曆春節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-08",
+            "name": "農曆春節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-09",
+            "name": "農曆春節（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-02-10",
+            "name": "農曆春節（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-03-01",
+            "name": "和平紀念日（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-04-05",
+            "name": "兒童節及民族掃墓節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-04-06",
+            "name": "兒童節（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-04-30",
+            "name": "勞動節（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-06-09",
+            "name": "端午節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-09-15",
+            "name": "中秋節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-09-28",
+            "name": "教師節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-10-11",
+            "name": "國慶日（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-10-25",
+            "name": "臺灣光復節",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-12-24",
+            "name": "行憲紀念日（補假）",
+            "src": "twse-2027"
+          },
+          {
+            "date": "2027-12-31",
+            "name": "開國紀念日（補假）",
+            "src": "twse-2027"
+          }
+        ]
       }
     },
     "TYO": {
@@ -728,6 +828,97 @@
             "src": "krx-2027"
           }
         ]
+      },
+      "2028": {
+        "through": "2028-12-31",
+        "verified": false,
+        "days": [
+          {
+            "date": "2028-01-26",
+            "name": "農曆春節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-01-27",
+            "name": "農曆春節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-01-28",
+            "name": "農曆春節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-03-01",
+            "name": "三一節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-05-01",
+            "name": "勞動節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-05-02",
+            "name": "佛誕日",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-05-05",
+            "name": "兒童節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-06-06",
+            "name": "顯忠日",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-07-17",
+            "name": "制憲節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-08-15",
+            "name": "光復節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-10-02",
+            "name": "中秋節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-10-03",
+            "name": "中秋節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-10-04",
+            "name": "中秋節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-10-05",
+            "name": "開天節（補假）",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-10-09",
+            "name": "韓文日",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-12-25",
+            "name": "聖誕節",
+            "src": "krx-2028"
+          },
+          {
+            "date": "2028-12-29",
+            "name": "年終休市",
+            "src": "krx-2028"
+          }
+        ]
       }
     },
     "HKG": {
@@ -828,7 +1019,7 @@
         ]
       },
       "2027": {
-        "through": "2027-10-08",
+        "through": "2027-12-31",
         "days": [
           {
             "date": "2027-01-01",
@@ -896,6 +1087,25 @@
             "date": "2027-10-08",
             "name": "重陽節",
             "src": "hkex-calendar"
+          },
+          {
+            "date": "2027-12-24",
+            "name": "平安夜",
+            "half": true,
+            "close": "12:00",
+            "src": "hkex-holiday-schedule"
+          },
+          {
+            "date": "2027-12-27",
+            "name": "聖誕節後第一個平日",
+            "src": "hkex-holiday-schedule"
+          },
+          {
+            "date": "2027-12-31",
+            "name": "跨年夜",
+            "half": true,
+            "close": "12:00",
+            "src": "hkex-holiday-schedule"
           }
         ]
       }
@@ -1013,6 +1223,65 @@
           {
             "date": "2027-12-31",
             "name": "跨年夜",
+            "half": true,
+            "close": "12:30",
+            "src": "lse-business-days"
+          }
+        ]
+      },
+      "2028": {
+        "through": "2028-12-31",
+        "days": [
+          {
+            "date": "2028-01-03",
+            "name": "元旦（補假）",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-04-14",
+            "name": "耶穌受難日",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-04-17",
+            "name": "復活節星期一",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-05-01",
+            "name": "五月初銀行假日",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-05-29",
+            "name": "春季銀行假日",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-08-28",
+            "name": "夏季銀行假日",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-12-22",
+            "name": "聖誕節前半日市",
+            "half": true,
+            "close": "12:30",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-12-25",
+            "name": "聖誕節",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-12-26",
+            "name": "節禮日",
+            "src": "lse-business-days"
+          },
+          {
+            "date": "2028-12-29",
+            "name": "跨年前半日市",
             "half": true,
             "close": "12:30",
             "src": "lse-business-days"
@@ -1151,6 +1420,70 @@
             "src": "nyse"
           }
         ]
+      },
+      "2028": {
+        "through": "2028-12-31",
+        "days": [
+          {
+            "date": "2028-01-17",
+            "name": "馬丁路德金恩紀念日",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-02-21",
+            "name": "總統日",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-04-14",
+            "name": "耶穌受難日",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-05-29",
+            "name": "陣亡將士紀念日",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-06-19",
+            "name": "六月節",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-07-03",
+            "name": "獨立紀念日前一天",
+            "half": true,
+            "close": "13:00",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-07-04",
+            "name": "獨立紀念日",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-09-04",
+            "name": "勞動節",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-11-23",
+            "name": "感恩節",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-11-24",
+            "name": "感恩節隔天",
+            "half": true,
+            "close": "13:00",
+            "src": "nyse"
+          },
+          {
+            "date": "2028-12-25",
+            "name": "聖誕節",
+            "src": "nyse"
+          }
+        ]
       }
     }
   },
@@ -1160,6 +1493,12 @@
       "url": "https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule",
       "checked": "2026-10-02",
       "note": "網頁版 https://www.twse.com.tw/zh/trading/holiday.html（同一份資料，rwd 端點 /rwd/zh/holidaySchedule/holidaySchedule）；只收週一至週五的休市日，名稱為「開始交易日／最後交易日」的列不是休市日故不收；2027 年尚未公布（查詢 date=2027 回 0 筆）。期交所休市日與證交所一致，期交所行事曆 2026Calendar.pdf 為圖形月曆、未機器比對（待查證）"
+    },
+    "twse-2027": {
+      "title": "臺灣證券交易所「市場開休市日期」116 年（openapi holidaySchedule）",
+      "url": "https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule",
+      "checked": "2026-11-14",
+      "note": "取自 2026-11-14 錄下的回應（tests/fixtures/holiday_schedule_20261114.json，29 列全是民國 116 年）；只收週一至週五的休市日，「開始交易日／最後交易日」三列（1/4、2/1、2/11）不是休市日故不收，2/2、2/3「市場無交易，僅辦理結算交割作業」是休市日"
     },
     "jpx": {
       "title": "日本取引所グループ「営業時間・休業日一覧」（Market Holidays）",
@@ -1176,14 +1515,20 @@
     "krx-2027": {
       "title": "한국거래소 시장동향 > 증시일정 > 휴장일（2027）",
       "url": "https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp",
-      "checked": "2026-10-02",
-      "note": "同一 API，search_bas_yy=2027 已回傳 16 筆（含 2027-12-31 연말휴장일），但官網年度下拉選單目前只到 2026，2027 為「API 已載入、頁面尚未開放選取」；年底 KRX 公告後須複核（待複核）"
+      "checked": "2026-11-28",
+      "note": "同一 API，search_bas_yy=2027 回傳 16 筆（含 2027-12-31 연말휴장일）；2026-11-28 複查與 2026-10-02 相同。KRX 年底另有正式公告，公告後再複核一次（待複核）"
+    },
+    "krx-2028": {
+      "title": "한국거래소 시장동향 > 증시일정 > 휴장일（2028）",
+      "url": "https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp",
+      "checked": "2026-11-28",
+      "note": "同一 API，search_bas_yy=2028 回傳 17 筆（全為平日）；2028-04-12 國會議員選舉日依法為公休日但清單尚未列入，KRX 公告後須複核（待複核）"
     },
     "hkex-calendar": {
       "title": "HKEX Calendar（Hong Kong Public Holidays／Trading Information 圖例）",
       "url": "https://www.hkex.com.hk/News/HKEX-Calendar?sc_lang=en",
       "checked": "2026-10-02",
-      "note": "日曆資料內嵌於頁面（calendarDataSource），「Hong Kong Market is closed」為休市、「Half-Day Trading Day - Afternoon Session is Closed」為半日市；頁面資料涵蓋至 2027-10-08，2027 年 11–12 月尚未載入（待查證，故 2027 through 為 2027-10-08）。半日市 12:00 收盤（連續交易結束，收市競價至約 12:10）見 related",
+      "note": "日曆資料內嵌於頁面（calendarDataSource），「Hong Kong Market is closed」為休市、「Half-Day Trading Day - Afternoon Session is Closed」為半日市；頁面資料涵蓋至 2027-10-08，2027 年 11–12 月改依 hkex-holiday-schedule。半日市 12:00 收盤（連續交易結束，收市競價至約 12:10）見 related",
       "related": [
         {
           "title": "HKEX Trading Hours - Securities Market（Half Day Trading 欄）",
@@ -1191,11 +1536,27 @@
         }
       ]
     },
+    "hkex-holiday-schedule": {
+      "title": "HKEX Trading Calendar and Holiday Schedule",
+      "url": "https://www.hkex.com.hk/Services/Trading/Derivatives/Overview/Trading-Calendar-and-Holiday-Schedule?sc_lang=en",
+      "checked": "2026-11-28",
+      "note": "頁面標 Updated 31 Jul 2026，2027 年休市日列到 27/12/2027（The first weekday after Christmas Day），10-08 之後到 12-26 沒有其他休市日。平安夜、跨年夜無午市：現貨依據見 related 的交易時段頁「There is no Extended Morning Session and Afternoon Session on the eves of Christmas, New Year and Lunar New Year」，收市競價 12:00 起。HKEX Calendar 頁內嵌資料只到 2027-10-08，11–12 月改依本頁",
+      "related": [
+        {
+          "title": "HKEX Trading Hours - Securities Market",
+          "url": "https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en"
+        },
+        {
+          "title": "香港特別行政區政府 2027 年公眾假期",
+          "url": "https://www.gov.hk/en/about/abouthk/holiday/2027.htm"
+        }
+      ]
+    },
     "lse-business-days": {
       "title": "London Stock Exchange「Business days」（Bank holidays and their impact on our trading services）",
       "url": "https://www.londonstockexchange.com/equities-trading/business-days",
-      "checked": "2026-10-02",
-      "note": "頁面為 JS 渲染（headless Chromium 取得）；目前只列 2026-08-31 起的日期（已過去的不再顯示）；半日市標示「Markets closing process commences from 12:30 London time」，close 取 12:30（連續交易結束，收盤競價隨後）"
+      "checked": "2026-11-28",
+      "note": "頁面為 JS 渲染（headless Chromium 取得）；目前只列 2026-08-31 起的日期（已過去的不再顯示）；半日市標示「Markets closing process commences from 12:30 London time」，close 取 12:30（連續交易結束，收盤競價隨後）。2026-11-28 複查：網址轉到 https://www.londonstockexchange.com/en/resources/markets-products/business-days，2028 年取自該頁（12-24、12-31 為週日，半日市提前到前一個週五 12-22、12-29）"
     },
     "lse-settlement": {
       "title": "London Stock Exchange Anticipated settlement calendar（settlement-calendar-to-1-jan-2027-v2.xlsx，CREST GBP 欄）",
@@ -1206,8 +1567,8 @@
     "nyse": {
       "title": "NYSE「Holidays & Trading Hours」",
       "url": "https://www.nyse.com/markets/hours-calendars",
-      "checked": "2026-10-02",
-      "note": "頁面為 JS 渲染（headless Chromium 取得），列 2026、2027、2028 三年；半日市 13:00 收盤（腳註）；補假依頁面標示「observed」"
+      "checked": "2026-11-28",
+      "note": "頁面為 JS 渲染（headless Chromium 取得），列 2026、2027、2028 三年；半日市 13:00 收盤（腳註）；補假依頁面標示「observed」。2026-11-28 複查：網址轉到 https://www.nyse.com/trade/hours-calendars，2028 年取自該頁（2028-01-01 為週六不補假，2027-12-31 照常交易）"
     }
   },
   "lunarNewYear": {

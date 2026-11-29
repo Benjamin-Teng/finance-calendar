@@ -32,7 +32,7 @@ markets[]                     六市場時段表，照搬樣稿 bg-sessions.html
 holidays                      市場 id → 西元年 → { through, days[] }
   <id>.<year>.through         官方日曆已知到此日（含）
   <id>.<year>.verified        選填；false＝待複核
-  <id>.<year>.days[]          { date, name, src? } 或半日市 { date, name, half:true, close, src? }
+  <id>.<year>.days[]          { date, name, src? }、半日市 { date, name, half:true, close, src? } 或特殊交易時段 { date, name, session:{ open?, shift? }, src? }
 holidaySources                出處登記簿：id → { title, url, checked, note?, related?[] }
 lunarNewYear                  選填。撕日曆干支年的換年日（農曆正月初一）
   dates.<year>                { date: "YYYY-MM-DD", src }：該西元年的初一（必須在同年 1/21–2/20）
@@ -105,6 +105,12 @@ ICU 把初一算成 2/7，官方日期是 **2/6**。
    起點那天不休市＝整段照畫，即使跨進休市日（例：感恩節前一晚 18:00 開始的 E-mini 照畫到感恩節早上 09:30）。
    **已知簡化**：個別交易所在休市日前一晚是否停開夜盤（例：台指期在連假前一晚的安排）不建模。
    星盤的狀態另以「交易所當地的今天」查表：今天休市＝整條環變暗、標示「休市（假日名）」，優先於仍在進行的前一晚時段。
+   **特殊交易時段**（`session`，change `exchange-special-sessions`）：當天**不算休市日**，照常開市，只調整該市場現貨時段。
+   欄位：`open`＝延後開盤的交易所當地 `HH:MM`；`shift`＝現貨時段整體順延的分鐘數（1–180 的整數，只往後順延）；至少要有一個鍵，兩者可並用。
+   套用順序與範圍：只處理 `regular` 與 `auction` 時段，先把起訖各加 `shift` 分鐘，再以 `open` 裁切（終點 ≤ `open` 的時段不畫，起點早於
+   `open` 的時段起點改為 `open`）；盤前（`pre`）、盤後（`post`）與期貨夜盤（`night`）不變。**整份忽略**：`session` 不是物件、空物件、有其他鍵、
+   `open` 不是 `HH:MM`、`shift` 不是 1–180 的整數，任一項不成立就整份忽略並記警告，當天照一般交易日，不逐欄套用。
+   **與半日市互斥**：同一筆不可同時有 `half` 與 `session`（檢查回警告）。**目前內建表沒有這類日期**（官方公告未發布）。
 7. **`verified: false`**（年度層，選填）＝該年度資料待與官方複核，未寫視為已核對；`through` 仍照官方資料填。目前只有 SEL 2027。
    4.8 可用 `unverifiedHolidayYears(config)` 在設定視窗提示。
 8. 只列週一至週五，週末不列；颱風假屬臨時休市，不列。補假、順延的日子照官方列示，名稱以「（補假）」標示；名稱用台灣慣用譯名。
@@ -116,7 +122,7 @@ ICU 把初一算成 2/7，官方日期是 **2/6**。
 
 schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `validateThemeConfig(config)` 負責：回傳**警告字串陣列、不拋錯**，
 **由 task 4.1 接線**：繪圖頁的 `env.withDefaults`（`lib/wallpaper.mjs`）一律呼叫 `mergeThemeConfig`＝`mergeConfig` 後再跑本函式，警告經 `env.warn` 併入頁面 warnings、隨 `meta.warnings` 交宿主記錄（宿主 Rust 只做頂層鍵合併、不重寫這些檢查，見下方「合併行為」）。內建預設零警告。涵蓋：市場表元素不是物件、缺 `id`、`tz` 不是 Intl 認得的 IANA 時區（task 4.1）、不存在的日期（如 2026-02-30）、年度鍵與日期年份不符、
-日期晚於 `through`、同年度日期重複、`holidays` 的市場 id 不在 `markets` 內、`half` 與 `close` 配對、`src` 不在 `holidaySources`、
+日期晚於 `through`、同年度日期重複、`holidays` 的市場 id 不在 `markets` 內、`half` 與 `close` 配對、`session` 格式（物件、至少一個鍵、`open` 為 `HH:MM`、`shift` 為 1–180 整數、沒有其他鍵）與不與 `half` 並用、`src` 不在 `holidaySources`、
 `through` 不合法、財報截止日不存在、門檻非正數。同一模組另有 `holidayOn`／`holidayOnAt`（查表）、`holidayExpiryReminder`（年底提醒）、
 `unverifiedHolidayYears`（待複核年度）。
 
@@ -167,7 +173,7 @@ schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `
   期交所休市日採證交所列表，兩者一致性待人工核對。
 - **LSE 2026 年 8 月前的日期**由結算日曆推得（GBP 結算休日）。LSE 官方頁敘述「NON-trading day」同時是「GBX/GBP
   非結算日」，兩者一致；若 LSE 日後恢復在頁面保留已過去的日期，應改引頁面。
-- 半日市以外的特殊交易日（延後開盤、縮短時段等）未建模，不屬休市表範圍。
+- 特殊交易日只建模「延後開盤」與「現貨時段順延」（`session`）；其他變化（例如開盤集合競價、KRX 時間外市場的官方細節、期貨在特殊日的時段）未建模，目前內建表也沒有這類日期。
 
 ## 每年更新休市表
 

@@ -46,6 +46,14 @@ const invalid = {
     const d = c.holidays.NYC['2026'].days.find((x) => x.half);
     delete d.close;
   },
+  // 特殊交易時段（change exchange-special-sessions）：open 寫成 25:00（必須是 HH:MM、00–23）
+  'session-bad-open.json': (c) => {
+    c.holidays.SEL['2027'].days.push({ date: '2027-01-04', name: '特殊日', session: { open: '25:00' } });
+  },
+  // 特殊交易時段與半日市並用（互斥）
+  'session-with-half.json': (c) => {
+    c.holidays.SEL['2027'].days.push({ date: '2027-01-04', name: '特殊日', half: true, close: '12:00', session: { open: '10:00' } });
+  },
   // 休市表的市場 id 打錯（TPI，不在六市場 enum 內）
   'unknown-market-id.json': (c) => {
     c.holidays.TPI = c.holidays.TPE;
@@ -62,6 +70,12 @@ const valid = {
   'extra-top-level-key-and-no-src.json': (c) => {
     c.myNotes = { anything: ['goes', 1, true] };
     c.holidays.NYC['2026'].days.push({ date: '2026-12-28', name: '自訂休市日' });
+  },
+  // 特殊交易時段：只延後開盤、只順延，各一筆
+  'session-open-and-shift.json': (c) => {
+    const days = c.holidays.SEL['2027'].days;
+    days.push({ date: '2027-01-04', name: '特殊日（延後開盤）', session: { open: '10:00' } });
+    days.push({ date: '2027-01-05', name: '特殊日（順延並延後開盤）', session: { shift: 60, open: '10:30' } });
   },
   // 待複核旗標
   'verified-flag.json': (c) => {

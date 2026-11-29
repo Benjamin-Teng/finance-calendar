@@ -17,12 +17,16 @@
 //      與 post、保留開盤 auction）；night（期貨）時段照畫。期貨半日市收盤時間（如 HKEX 12:30）不建模，屬已知簡化。
 //   g. 跨午夜的時段以「起點」的交易所當地日期查表：起點那天休市＝整段不畫，否則整段照畫（即使跨進休市日），
 //      屬已知簡化。星盤的實作在 astrolabe-sessions.mjs。
+//   h. 特殊交易時段：days[] 的日期帶 `session`（`open`＝延後開盤的當地 HH:MM、`shift`＝現貨時段順延的 1–180 整數分鐘，
+//      至少一個鍵、不得有其他鍵、不得與 `half` 並用）。當天不算休市日；`holidayOn` 回 status 'special' 並把 `session`
+//      原樣帶回（不在這裡驗證，驗證由 validateThemeConfig 負責，整份忽略由星盤的 expandMarket 負責）。
+//      只調整 regular／auction 時段（先順延再以 open 裁切），其餘時段不變；其他呼叫端不認得 'special' 就等同一般交易日。
 //
 // ## 函式
 //   validateThemeConfig(config)            → string[] 警告（不拋錯）；由 mergeThemeConfig 在合併後呼叫
 //   mergeThemeConfig(defaults, config)     → { value, warnings }：`mergeConfig`＋`validateThemeConfig`。繪圖頁的
 //                                            `env.withDefaults`（wallpaper.mjs）一律走這裡（task 4.1：巢狀驗證的唯一呼叫點）
-//   holidayOn(config, marketId, localDate, warnings?) → { status: 'closed'|'half'|'open'|'unknown', name?, close?, src? }
+//   holidayOn(config, marketId, localDate, warnings?) → { status: 'closed'|'half'|'special'|'open'|'unknown', name?, close?, session?, src? }
 //   holidayOnAt(config, marketId, nowMs, warnings?)   → 同上；由 markets[].tz 把 UTC 毫秒換成交易所當地日期再查
 //   holidayExpiryReminder(config, todayLocal, warnings?) → string[]：需要更新休市表的市場 id（空陣列＝不用提醒）
 //   unverifiedHolidayYears(config)         → { market, year }[]：標了 verified:false 的年度
@@ -77,6 +81,25 @@ function isRealMonthDay(s) {
   return !!m && isRealDate(`2024-${s}`);
 }
 
+const SESSION_KEYS = ['open', 'shift'];
+
+/** 特殊交易時段 `session` 的問題清單（空陣列＝合法）；每則訊息接在「.session」之後。 */
+export function sessionProblems(session) {
+  if (!isPlain(session)) return [' 型別應為物件'];
+  const out = [];
+  const keys = Object.keys(session);
+  if (keys.length === 0) out.push(' 至少要有 open 或 shift 其中一個鍵');
+  for (const k of keys) if (!SESSION_KEYS.includes(k)) out.push(`.${k} 不是允許的鍵（只有 open、shift）`);
+  if (Object.hasOwn(session, 'open') && !(typeof session.open === 'string' && TIME_RE.test(session.open))) {
+    out.push(`.open（${String(session.open)}）應為 HH:MM 格式`);
+  }
+  if (Object.hasOwn(session, 'shift')) {
+    const v = session.shift;
+    if (!(Number.isInteger(v) && v >= 1 && v <= 180)) out.push(`.shift（${String(v)}）應為 1–180 的整數（分鐘）`);
+  }
+  return out;
+}
+
 /** 撕日曆字句（宜忌詞庫、定稿字句、旺季標籤）建議的字數上限（task 3.4 修正輪 1；超過只警告）。 */
 export const PHRASE_MAX_CHARS = 20;
 
@@ -123,7 +146,7 @@ export function mergeThemeConfig(defaults, config) {
 /**
  * 檢查設定檔中 JSON schema 表達不了的部分，回傳警告字串陣列；不拋錯、不修改輸入。
  * 檢查：休市表（日期真實存在、年度鍵與日期年份相符、日期不晚於 through、市場 id 在 markets 內、
- * half／close 配對、src 在 holidaySources 內、日期不重複）、財報密集週截止日、門檻為正數、
+ * half／close 配對、特殊交易時段 session 格式與不得與 half 並用、src 在 holidaySources 內、日期不重複）、財報密集週截止日、門檻為正數、
  * 農曆正月初一表（日期合理、出處解得開）、撕日曆字句超過 PHRASE_MAX_CHARS 字。
  */
 export function validateThemeConfig(config) {
@@ -199,6 +222,10 @@ export function validateThemeConfig(config) {
           } else if (d.close !== undefined) {
             w.push(`${da}：非半日市不應有 close`);
           }
+          if (Object.hasOwn(d, 'session')) {
+            for (const msg of sessionProblems(d.session)) w.push(`${da}.session${msg}`);
+            if (d.half !== undefined) w.push(`${da}：session 與 half 不可並用`);
+          }
           if (d.src !== undefined && !Object.hasOwn(sources, d.src)) {
             w.push(`${da}.src（${String(d.src)}）不在 holidaySources 內`);
           }
@@ -257,7 +284,7 @@ export function validateThemeConfig(config) {
 
 /**
  * 查某市場在「交易所當地日期」的狀態。`localDate`＝YYYY-MM-DD，必須已換成該市場 tz 的日期
- * （用 `holidayOnAt` 可直接給 UTC 毫秒）。明列的日期一律生效，不看 through。
+ * （用 `holidayOnAt` 可直接給 UTC 毫秒）。明列的日期一律生效，不看 through；帶 `session` 的日期回 'special'（session 原樣回傳）。
  * 'unknown'＝未列出且晚於 through（或該年度不存在）；畫面上等同 'open'。週末不處理（呼叫端自行判斷）。
  * `days` 裡不是物件的元素略過，訊息加進選填的 `warnings`（陣列或 Set）。
  */
@@ -273,8 +300,15 @@ export function holidayOn(config, marketId, localDate, warnings) {
     });
   }
   if (hit) {
-    const r = { status: hit.half === true ? 'half' : 'closed', name: hit.name };
-    if (hit.half === true) r.close = hit.close;
+    let special = Object.hasOwn(hit, 'session');
+    if (special && hit.half === true) {
+      // 設計 D1：half 與 session 互斥＝設定錯誤；照半日市處理、忽略 session
+      note(warnings, `config.holidays.${marketId}.${year}：${localDate} 的 half 與 session 並用，已忽略 session`);
+      special = false;
+    }
+    const r = { status: special ? 'special' : hit.half === true ? 'half' : 'closed', name: hit.name };
+    if (special) r.session = hit.session;
+    else if (hit.half === true) r.close = hit.close;
     if (hit.src !== undefined) r.src = hit.src;
     return r;
   }

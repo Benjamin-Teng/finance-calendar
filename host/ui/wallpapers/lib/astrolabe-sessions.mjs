@@ -16,6 +16,9 @@
 //    - 半日市（half）：非 night 時段一律截到 `close`；起點 ≥ `close` 的非 night 時段不畫
 //      （自然排除收盤競價與盤後、保留開盤競價）；night 照畫。
 //    - unknown（through 之後）照一般交易日。
+//    - 特殊交易時段（special，帶 `session`）：只對 regular／auction 先把起訖各加 `shift` 分鐘，再以 `open`
+//      （當天交易所當地 HH:MM）裁切——終點 ≤ open 的不畫、起點早於 open 的起點改為 open；pre／post／night
+//      原樣。`session` 任何一欄不合法（sessionProblems 非空）整份忽略、當天照一般交易日並記警告。
 // 4. 開盤＝當天第一段實際畫出的 regular 的起點；收盤＝當天實際畫出的 regular／auction 中最晚的終點。
 //    午休（如東京前場 11:30）不是收盤。
 // 5. 狀態：市場的「當地今天」是休市日 → `closed`，文字「休市（假日名）」，整條環變暗，
@@ -27,7 +30,7 @@
 //    （skip 錯則忽略 skip），警告字串放在回傳的 `warnings`（同一則只出現一次）。
 
 import { floorToStep, isValidTz, tzOffsetMin, tzParts, zonedToUtc } from './core.mjs';
-import { holidayOn, isRealDate } from './config-holidays.mjs';
+import { holidayOn, isRealDate, sessionProblems } from './config-holidays.mjs';
 
 /** 時間精度：15 分鐘。 */
 export const STEP_MS = 15 * 60000;
@@ -127,6 +130,19 @@ export function expandMarket(mk, nowMs, config, warnings = new Set()) {
       else warnings.add(`holidays.${mk.id}：${day} 半日市的 close（${String(hol.close)}）不是 HH:MM，當天照一般交易日畫`);
     }
 
+    let shiftMs = 0;
+    let openAt = null;
+    if (hol.status === 'special') {
+      const bad = sessionProblems(hol.session);
+      if (bad.length) {
+        warnings.add(`holidays.${mk.id}：${day} 的 session 不合法（${bad.join('；').replace(/\s+/g, ' ').trim()}），整份忽略、當天照一般交易日畫`);
+      } else {
+        shiftMs = (hol.session.shift ?? 0) * 60000;
+        const o = hol.session.open === undefined ? null : parseHm(hol.session.open);
+        if (o) openAt = zonedToUtc(mk.tz, y, mo, d, o.h, o.m);
+      }
+    }
+
     const dayOut = [];
     segments.forEach((sg, i) => {
       const where = `${at}.segments[${i}]（${sg?.label ?? ''}）`;
@@ -159,12 +175,20 @@ export function expandMarket(mk, nowMs, config, warnings = new Set()) {
         warnings.add(`${where}：start／end（${String(sg.start)}–${String(sg.end)}）應為 HH:MM，略過`);
         return;
       }
-      const t0 = zonedToUtc(mk.tz, y, mo, d, a.h, a.m);
+      let t0 = zonedToUtc(mk.tz, y, mo, d, a.h, a.m);
       const crosses = b.h * 60 + b.m <= a.h * 60 + a.m;
       let t1 = zonedToUtc(mk.tz, y, mo, d + (crosses ? 1 : 0), b.h, b.m);
       if (halfClose !== null && sg.kind !== 'night') {
         if (t0 >= halfClose) return;
         t1 = Math.min(t1, halfClose);
+      }
+      if ((shiftMs || openAt !== null) && (sg.kind === 'regular' || sg.kind === 'auction')) {
+        t0 += shiftMs; // 以 UTC 毫秒加：首爾沒有夏令時間
+        t1 += shiftMs;
+        if (openAt !== null) {
+          if (t1 <= openAt) return;
+          t0 = Math.max(t0, openAt);
+        }
       }
       dayOut.push({ kind: sg.kind, label: sg.label ?? '', start: sg.start, end: sg.end, day, t0, t1, isOpen: false, isClose: false });
     });

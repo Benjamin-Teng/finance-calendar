@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseInstant } from '../../ui/wallpapers/lib/core.mjs';
+import { parseInstant, zonedToUtc } from '../../ui/wallpapers/lib/core.mjs';
 import {
   FUTURE_HOURS,
   PAST_HOURS,
@@ -22,8 +22,11 @@ import {
   clipToWindow,
   computeAstrolabe,
   expandMarket,
+  formatHm,
   formatUtcOffset,
+  marketState,
   parseDays,
+  upcomingEvents,
 } from '../../ui/wallpapers/lib/astrolabe-sessions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -424,4 +427,90 @@ test('computeAstrolabe：markets 含 null、缺 id、tz 打錯的元素略過並
   assert.match(w, /markets\[1\]/);
   assert.match(w, /Asia\/Tokio/);
   assert.match(w, /holidays\.TPE\.2026\.days\[0\]/);
+});
+
+// ── spec「休市表的特殊交易時段」（change exchange-special-sessions）──────────────────────
+// 內建表沒有特殊日，在內建設定的副本上替首爾 2027-03-03（週三、非休市日）加一筆帶 session 的日期。
+
+const SEL_DAY = '2027-03-03';
+const selTz = 'Asia/Seoul';
+const seoul = (h, mi, d = 3) => zonedToUtc(selTz, 2027, 3, d, h, mi);
+const withSession = (session) => {
+  const cfg = clone(CFG);
+  cfg.holidays.SEL['2027'].days.push({ date: SEL_DAY, name: '測試特殊日', session, src: 'krx-2027' });
+  return cfg;
+};
+const selState = (cfg, nowMs, warnings) => marketState(market('SEL', cfg), nowMs, cfg, warnings);
+const selUpcoming = (cfg, nowMs) => upcomingEvents([selState(cfg, nowMs)], nowMs, { max: 10 }).map((e) => `${formatHm(e.t, selTz)} ${e.what}`);
+const segKey = (s) => `${s.kind}:${s.t0}-${s.t1}`;
+const dayKeys = (cfg, nowMs) =>
+  expandMarket(market('SEL', cfg), nowMs, cfg)
+    .filter((s) => s.day === SEL_DAY)
+    .map(segKey);
+
+test('特殊交易時段：延後開盤', () => {
+  const cfg = withSession({ open: '10:00' });
+  const at0930 = seoul(9, 30);
+  assert.ok(!['regular', 'auction'].includes(selState(cfg, at0930).status), '09:30 非交易中');
+  assert.deepEqual(selUpcoming(cfg, at0930).slice(0, 2), ['10:00 開盤', '15:30 收盤']);
+  assert.equal(selState(cfg, seoul(10, 0)).status, 'regular');
+  // 一般日同一時刻已在交易中
+  assert.equal(selState(CFG, at0930).status, 'regular');
+});
+
+test('特殊交易時段：整天順延', () => {
+  const cfg = withSession({ shift: 60 });
+  assert.equal(selState(cfg, seoul(16, 25)).status, 'auction');
+  const after = selState(cfg, seoul(16, 30)).status;
+  assert.ok(!['regular', 'auction'].includes(after), `16:30 起非現貨：${after}`);
+  assert.equal(selState(cfg, seoul(9, 30)).status !== 'regular', true);
+  assert.equal(selState(cfg, seoul(10, 0)).status, 'regular');
+});
+
+test('特殊交易時段：順延並延後開盤', () => {
+  const cfg = withSession({ shift: 60, open: '10:30' });
+  const at1015 = seoul(10, 15);
+  assert.ok(!['regular', 'auction'].includes(selState(cfg, at1015).status), '10:15 非交易中');
+  assert.deepEqual(selUpcoming(cfg, at1015).slice(0, 2), ['10:30 開盤', '16:30 收盤']);
+  assert.equal(selState(cfg, seoul(10, 30)).status, 'regular');
+});
+
+test('特殊交易時段：其他時段不變', () => {
+  const now = seoul(12, 0);
+  const normal = dayKeys(CFG, now);
+  for (const session of [{ open: '10:00' }, { shift: 60 }, { shift: 60, open: '10:30' }]) {
+    const sp = dayKeys(withSession(session), now);
+    for (const kind of ['pre', 'post', 'night']) {
+      assert.deepEqual(
+        sp.filter((k) => k.startsWith(`${kind}:`)),
+        normal.filter((k) => k.startsWith(`${kind}:`)),
+        `${kind} 應與一般日相同（${JSON.stringify(session)}）`,
+      );
+    }
+  }
+});
+
+test('特殊交易時段：設定錯誤', () => {
+  const now = seoul(12, 0);
+  const normal = dayKeys(CFG, now);
+  const warnings = new Set();
+  const bad = withSession({ open: '25:00', shift: 60 });
+  expandMarket(market('SEL', bad), now, bad, warnings);
+  expandMarket(market('SEL', bad), now, bad, warnings);
+  assert.deepEqual(dayKeys(bad, now), normal, '整份忽略、照一般交易日');
+  const w = [...warnings].filter((x) => x.includes('session'));
+  assert.equal(w.length, 1, `警告只出現一次：${[...warnings].join('、')}`);
+  assert.equal(selState(bad, seoul(9, 30)).status, 'regular');
+
+  const nul = withSession(null);
+  assert.doesNotThrow(() => computeAstrolabe(nul, seoul(12, 0), TPE_TZ));
+  assert.deepEqual(dayKeys(nul, now), normal);
+  assert.ok(computeAstrolabe(nul, seoul(12, 0), TPE_TZ).warnings.some((x) => x.includes('session')));
+});
+
+test('特殊交易時段：half 與 session 並用時照半日市、不套用 shift', () => {
+  const cfg = clone(CFG);
+  cfg.holidays.SEL['2027'].days.push({ date: SEL_DAY, name: '錯誤', half: true, close: '12:00', session: { shift: 60 } });
+  assert.equal(selState(cfg, seoul(9, 30)).status, 'regular', '未順延');
+  assert.deepEqual(selUpcoming(cfg, seoul(9, 30)).slice(0, 1), ['12:00 收盤']);
 });

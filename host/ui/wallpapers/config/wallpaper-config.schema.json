@@ -19,7 +19,7 @@
       "items": { "$ref": "#/$defs/market" }
     },
     "holidays": {
-      "description": "各市場年度休市表：市場 id → 西元年 → { through, days, verified? }。語意：(1) days[].date 是「交易所當地」的日曆日，以該市場在 markets 的 tz 判定，不是台北或本機日期；(2) days 內明列的日期一律算休市日或半日市，不受 through 限制，through 只說明官方日曆已知到哪天；(3) 日期晚於 through（或該年度鍵不存在）且未列出者為「未知」，畫成一般交易日、不變暗，只用於到期提醒；(4) 年底提醒（4.8）：本機日期距 12/31 不足 30 天（12/02 起；12/01 剛好 30 天不提醒），且任一市場的最晚 through 早於「明年」12/31 時提示更新（holidayExpiryReminder 實作此規則）；(5) 使用者在 through 之後新增休市日時，應同時把 through 延伸到已涵蓋的日期，否則 validateThemeConfig 會警告（日期仍然算休市）。週末不列。半日市：當天非 night 的時段一律截到 close，起點 ≥ close 的非 night 時段不畫（收盤 auction 與 post 因此不畫、開盤 auction 保留），night（期貨）時段照畫；跨午夜的時段以起點的交易所當地日期查表（起點那天休市才整段不畫，屬已知簡化）；期貨在半日市的實際收盤時間（例如 HKEX 12:30）不建模，屬已知簡化。",
+      "description": "各市場年度休市表：市場 id → 西元年 → { through, days, verified? }。語意：(1) days[].date 是「交易所當地」的日曆日，以該市場在 markets 的 tz 判定，不是台北或本機日期；(2) days 內明列的日期一律算休市日或半日市，不受 through 限制，through 只說明官方日曆已知到哪天；(3) 日期晚於 through（或該年度鍵不存在）且未列出者為「未知」，畫成一般交易日、不變暗，只用於到期提醒；(4) 年底提醒（4.8）：本機日期距 12/31 不足 30 天（12/02 起；12/01 剛好 30 天不提醒），且任一市場的最晚 through 早於「明年」12/31 時提示更新（holidayExpiryReminder 實作此規則）；(5) 使用者在 through 之後新增休市日時，應同時把 through 延伸到已涵蓋的日期，否則 validateThemeConfig 會警告（日期仍然算休市）。週末不列。特殊交易時段（days[].session）：當天不算休市日，只調整現貨 regular 與 auction 時段（open＝延後開盤、shift＝順延分鐘數，先順延再套延後開盤），盤前、盤後與期貨夜盤不變；不可與 half 並用，不合法時整份忽略。半日市：當天非 night 的時段一律截到 close，起點 ≥ close 的非 night 時段不畫（收盤 auction 與 post 因此不畫、開盤 auction 保留），night（期貨）時段照畫；跨午夜的時段以起點的交易所當地日期查表（起點那天休市才整段不畫，屬已知簡化）；期貨在半日市的實際收盤時間（例如 HKEX 12:30）不建模，屬已知簡化。",
       "type": "object",
       "propertyNames": { "enum": ["TYO", "SEL", "TPE", "HKG", "LON", "NYC"] },
       "additionalProperties": {
@@ -246,7 +246,7 @@
       "additionalProperties": false
     },
     "holidayDay": {
-      "description": "週一至週五的休市日或半日市；週末不列。半日市必須有 close。",
+      "description": "週一至週五的休市日、半日市或特殊交易時段；週末不列。半日市必須有 close；帶 session 的日期不算休市日，且不可同時是半日市。",
       "type": "object",
       "required": ["date", "name"],
       "properties": {
@@ -257,6 +257,16 @@
           "description": "半日市的收盤時間（交易所當地時間）：該市場 regular 時段當天的結束時刻。當天的收盤 auction 與 post 時段不畫，night（期貨）時段照畫；期貨半日市收盤時間（如 HKEX 12:30）不建模，屬已知簡化。",
           "$ref": "#/$defs/time"
         },
+        "session": {
+          "description": "特殊交易時段（當天照常開市，只調整該市場現貨 regular 與 auction 時段；盤前、盤後與期貨夜盤不變）。open＝延後開盤到該當地時刻，shift＝現貨時段整體順延的分鐘數，兩者可並用（先順延再套延後開盤），至少要有一個。不可與 half 並用；任一欄不合法時讀取端整份忽略並警告，當天照一般交易日。目前內建表沒有這類日期。",
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "open": { "description": "延後開盤的當地時刻 HH:MM。", "$ref": "#/$defs/time" },
+            "shift": { "description": "現貨時段順延的分鐘數（只往後順延）。", "type": "integer", "minimum": 1, "maximum": 180 }
+          },
+          "additionalProperties": false
+        },
         "src": {
           "description": "holidaySources 的 id。內建預設值每一筆都有；使用者自行新增的休市日可省略。",
           "type": "string",
@@ -266,6 +276,7 @@
       "if": { "required": ["half"], "properties": { "half": { "const": true } } },
       "then": { "required": ["close"] },
       "else": { "not": { "required": ["close"] } },
+      "not": { "required": ["half", "session"] },
       "additionalProperties": false
     },
     "holidaySource": {

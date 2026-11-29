@@ -127,3 +127,31 @@ test('跨年：日期的年份取兩位數', () => {
   assert.equal(r.date, '27-01-04');
   assert.equal(r.time, '09:05');
 });
+
+// change exchange-special-sessions：時鐘依特殊交易時段判斷開收盤（在內建設定副本上替首爾加特殊日）。
+const withKrSession = (session) => {
+  const cfg = JSON.parse(JSON.stringify(CONFIG));
+  cfg.holidays.SEL['2027'].days.push({ date: '2027-03-03', name: '測試特殊日', session, src: 'krx-2027' });
+  return cfg;
+};
+const kr = (cfg, h, mi) => row(at('Asia/Seoul', 2027, 3, 3, h, mi), 'KR', cfg).open;
+
+test('特殊交易時段：年初延後開盤', () => {
+  const cfg = withKrSession({ open: '10:00' });
+  assert.equal(kr(cfg, 9, 30), false);
+  assert.equal(kr(cfg, 10, 0), true);
+  assert.equal(kr(CONFIG, 9, 30), true, '一般日 09:30 已開盤');
+});
+
+test('特殊交易時段：修能日整天順延', () => {
+  const cfg = withKrSession({ shift: 60 });
+  assert.equal(kr(cfg, 9, 30), false);
+  assert.equal(kr(cfg, 16, 0), true);
+  assert.equal(kr(cfg, 16, 30), false);
+});
+
+test('特殊交易時段：half 與 session 並用時照半日市，09:30 KR 仍開盤', () => {
+  const cfg = JSON.parse(JSON.stringify(CONFIG));
+  cfg.holidays.SEL['2027'].days.push({ date: '2027-03-03', name: '錯誤', half: true, close: '12:00', session: { shift: 60 } });
+  assert.equal(kr(cfg, 9, 30), true);
+});

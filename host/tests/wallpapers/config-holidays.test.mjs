@@ -339,3 +339,65 @@ test('validateThemeConfig：markets 型別錯、元素不是物件、id 缺、tz
   assert.ok(hasWarning(validateThemeConfig({ markets: { TPE: {} } }), 'config.markets 型別應為陣列'));
   assert.deepEqual(validateThemeConfig(CFG), [], '內建預設仍然沒有警告');
 });
+
+// ── 特殊交易時段（session）──────────────────────────────────────────────────────────────
+
+/** 預設檔副本，SEL 2027 加一筆帶 session 的日期（內建表沒有這類日期）。 */
+const withSession = (session, extra = {}) => {
+  const cfg = clone(CFG);
+  cfg.holidays.SEL['2027'].days.push({ date: '2027-01-04', name: '年初開盤日', session, ...extra });
+  return cfg;
+};
+
+test('holidayOn：特殊交易時段回 special，session 與 src 原樣帶回；不合法的 session 也不在這裡改寫', () => {
+  const s1 = { open: '10:00' };
+  const r = holidayOn(withSession(s1, { src: 'krx-2027' }), 'SEL', '2027-01-04');
+  assert.equal(r.status, 'special');
+  assert.equal(r.name, '年初開盤日');
+  assert.equal(r.src, 'krx-2027');
+  assert.deepEqual(r.session, s1);
+  assert.deepEqual(holidayOn(withSession({ shift: 60 }), 'SEL', '2027-01-04'), {
+    status: 'special',
+    name: '年初開盤日',
+    session: { shift: 60 },
+  });
+  assert.deepEqual(holidayOn(withSession({ open: '25:00' }), 'SEL', '2027-01-04').session, { open: '25:00' });
+  assert.equal(holidayOn(withSession(null), 'SEL', '2027-01-04').status, 'special');
+  assert.equal(holidayOn(withSession(null), 'SEL', '2027-01-04').session, null);
+  // 沒有 session 的日期行為不變
+  assert.equal(holidayOn(CFG, 'NYC', '2026-11-26').status, 'closed');
+});
+
+test('validateThemeConfig：特殊交易時段設定錯誤（open、shift、空物件、多餘鍵、非物件、與 half 並用）都回警告，合法的不警告', () => {
+  const warn = (session, extra) => validateThemeConfig(withSession(session, extra)).join('\n');
+  assert.deepEqual(validateThemeConfig(withSession({ open: '10:00' })), []);
+  assert.deepEqual(validateThemeConfig(withSession({ shift: 60 })), []);
+  assert.deepEqual(validateThemeConfig(withSession({ open: '10:30', shift: 180 })), []);
+  assert.deepEqual(validateThemeConfig(withSession({ shift: 1 })), []);
+  assert.match(warn({ open: '25:00', shift: 60 }), /SEL\.2027\.days\[\d+\]\.session\.open（25:00）應為 HH:MM 格式/);
+  assert.match(warn({ open: 1000 }), /session\.open（1000）應為 HH:MM/);
+  assert.match(warn(null), /session 型別應為物件/);
+  assert.match(warn('10:00'), /session 型別應為物件/);
+  assert.match(warn([]), /session 型別應為物件/);
+  assert.match(warn({}), /session 至少要有 open 或 shift/);
+  assert.match(warn({ shift: 60.5 }), /session\.shift（60\.5）應為 1–180 的整數/);
+  assert.match(warn({ shift: 0 }), /session\.shift（0）/);
+  assert.match(warn({ shift: 181 }), /session\.shift（181）/);
+  assert.match(warn({ shift: '60' }), /session\.shift（60）/);
+  assert.match(warn({ shift: 60, close: 1 }), /session\.close 不是允許的鍵/);
+  assert.match(warn({ open: '10:00' }, { half: true, close: '12:00' }), /session 與 half 不可並用/);
+  assert.match(warn({ open: '10:00' }, { half: false }), /session 與 half 不可並用/);
+  assert.doesNotThrow(() => validateThemeConfig(withSession(undefined)));
+  assert.deepEqual(validateThemeConfig(CFG), [], '內建預設檔仍零警告');
+});
+
+test('holidayOn：half 與 session 並用時忽略 session、照半日市回傳並警告', () => {
+  const cfg = clone(CFG);
+  cfg.holidays.SEL['2027'].days.push({ date: '2027-03-03', name: '錯誤', half: true, close: '12:00', session: { shift: 60 } });
+  const w = new Set();
+  const r = holidayOn(cfg, 'SEL', '2027-03-03', w);
+  assert.equal(r.status, 'half');
+  assert.equal(r.close, '12:00');
+  assert.equal(r.session, undefined);
+  assert.ok([...w].some((x) => x.includes('half 與 session 並用')));
+});
