@@ -235,7 +235,7 @@
           "$ref": "#/$defs/date"
         },
         "verified": {
-          "description": "false＝此年度資料尚待與官方複核（例：KRX 2027，API 已回傳但官網頁面尚未開放選取）；未寫視為已核對。4.8 可在設定視窗提示（unverifiedHolidayYears 列出）。",
+          "description": "false＝此年度資料尚待與官方複核（例：KRX 2028，API 已回傳但國會議員選舉日尚未列入）；未寫視為已核對。4.8 可在設定視窗提示（unverifiedHolidayYears 列出）。",
           "type": "boolean"
         },
         "days": {
