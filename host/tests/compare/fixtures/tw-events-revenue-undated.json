@@ -1,0 +1,26 @@
+{
+ "updated": "2026-12-16 06:02",
+ "fetched": "2026-12-16 06:02",
+ "errors": [],
+ "macro": [],
+ "quotes": [],
+ "events": [],
+ "punish": [],
+ "holidays": [],
+ "revenue": {
+  "ym": "2026-11",
+  "checked": "2026-12-16",
+  "ranked": ["2330", "2317", "2454", "2881", "2882", "6669", "3711", "5871", "9105"],
+  "items": [
+   { "code": "2330", "name": "台積電", "revenue": 561906541, "mom": -4.25, "yoy": 63.52, "seen": null },
+   { "code": "2317", "name": "鴻海", "revenue": 844300000, "mom": 2.1, "yoy": 25.5, "seen": null },
+   { "code": "2454", "name": "聯發科", "revenue": 45123456, "mom": 0, "yoy": -1.15, "seen": null },
+   { "code": "2881", "name": "富邦金", "revenue": 9990000, "mom": 12.34, "yoy": -30.06, "seen": null },
+   { "code": "2882", "name": "國泰金", "revenue": -2345678, "mom": null, "yoy": null, "seen": null },
+   { "code": "6669", "name": "緯穎", "revenue": 10000000, "mom": -0.5, "yoy": 1234.56, "seen": null },
+   { "code": "3711", "name": "日月光投控", "revenue": 10000, "mom": 1.15, "yoy": 2, "seen": null },
+   { "code": "5871", "name": "中租-KY", "revenue": 9990, "mom": 3, "yoy": 4, "seen": null },
+   { "code": "9105", "name": "泰金寶-DR", "revenue": 0, "mom": -100, "yoy": null, "seen": null }
+  ]
+ }
+}

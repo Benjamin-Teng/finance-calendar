@@ -40,7 +40,7 @@ test('滿七天：跨月', (t) => {
 
 test('不標日期的公司', (t) => {
   const w = mountRevenue(t, '2026-12-17', [item('1', null)]);
-  assert.deepEqual(w.rows(), [['—', '月營收', '1 公司', '1.0 億・年增 1.0%・月增 1.0%']]);
+  assert.deepEqual(codes(w), ['1']);
   w.tick('2026-12-18');
   assert.deepEqual(codes(w), []);
 });
@@ -50,6 +50,31 @@ test('不標日期的公司：12 月營收顯示到次年 1/17', (t) => {
   assert.deepEqual(codes(w), ['1']);
   w.tick('2027-01-18');
   assert.deepEqual(codes(w), []);
+});
+
+/** 每列日期欄的文字；沒有日期欄的列是 `null`。 */
+const dateCells = (w) =>
+  [...w.html().matchAll(/<li[\s\S]*?<\/li>/g)].map((m) => m[0].match(/<span class="d">([^<]*)<\/span>/)?.[1] ?? null);
+
+test('全部沒有日期時標題寫公布日不明且沒有日期欄', (t) => {
+  // 有日期但已滿七天的公司不顯示，標題只看顯示中的列。
+  const w = mountRevenue(t, '2026-12-17', [item('1', null), item('2', null), item('3', '2026-12-10')]);
+  assert.deepEqual(w.heads(), ['月營收｜11月・公布日不明']);
+  assert.deepEqual(dateCells(w), [null, null]);
+  assert.deepEqual(w.rows()[0], ['月營收', '1 公司', '1.0 億・年增 1.0%・月增 1.0%']);
+});
+
+test('部分沒有日期時標題寫部分公布日不明且日期欄空白', (t) => {
+  const w = mountRevenue(t, '2026-12-17', [item('1', null), item('2', '2026-12-11')]);
+  assert.deepEqual(w.heads(), ['月營收｜11月・部分公布日不明']);
+  assert.deepEqual(dateCells(w), ['12/11 (五)', '']);
+});
+
+test('都有日期時標題只寫月份', (t) => {
+  // 沒有日期的公司過了 17 日不顯示，標題只看顯示中的列。
+  const w = mountRevenue(t, '2026-12-18', [item('1', null), item('2', '2026-12-12')]);
+  assert.deepEqual(w.heads(), ['月營收｜11月']);
+  assert.deepEqual(dateCells(w), ['12/12 (六)']);
 });
 
 test('新的在前、不標日期的最後，同日維持資料順序', (t) => {

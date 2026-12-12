@@ -111,7 +111,14 @@ export const SCENARIOS = [
     widget: 'dynamic',
     today: '2026-12-16T10:00:00+08:00',
     fixture: 'fixtures/tw-events-revenue.json',
-    note: '月營收節：今天的「新」標記、7 天內、不標日期、金額與增減率格式',
+    note: '月營收節：今天的「新」標記、7 天內、部分公司不標日期、金額與增減率格式',
+  },
+  {
+    name: 'dynamic-revenue-undated',
+    widget: 'dynamic',
+    today: '2026-12-16T10:00:00+08:00',
+    fixture: 'fixtures/tw-events-revenue-undated.json',
+    note: '月營收節：顯示中的公司都沒有日期，標題寫「公布日不明」、沒有日期欄',
   },
   {
     name: 'quotes-empty',

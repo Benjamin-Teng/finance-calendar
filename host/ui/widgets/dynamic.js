@@ -342,17 +342,26 @@ export function mount(container, ctx) {
     // ── 月營收（design.md D7；固定兩行，見 widget.css `.ev.rev`）──
     const renderRevenue = () => {
       const month = data.revenue ? `｜${Number(data.revenue.ym.slice(5))}月` : '';
-      list.insertAdjacentHTML('beforeend', `<div class="dayhead">月營收${month}</div>`);
       const rows = visibleRevenue(data.revenue, today, common.isoDate);
+      // 沒有首次抓到日＝不知道公布日，由標題說明（change revenue-undated-label design.md D1）。
+      const hasDated = rows.some((r) => r.seen);
+      const hasUndated = rows.some((r) => !r.seen);
+      let undatedNote = '';
+      if (hasUndated) {
+        undatedNote = hasDated ? '・部分公布日不明' : '・公布日不明';
+      }
+      list.insertAdjacentHTML('beforeend', `<div class="dayhead">月營收${month}${undatedNote}</div>`);
       if (!rows.length) {
         list.insertAdjacentHTML('beforeend', '<div class="empty">近期無月營收</div>');
       }
       for (const r of rows) {
+        // 都沒有日期時不輸出日期欄；只有部分沒有時留空白欄，讓標籤與名稱對齊（同上 D2）。
+        const date = r.seen ? common.mdw(new Date(`${r.seen}T00:00:00`)) : '';
         const value = [revenueText(r.revenue), changeText('年', r.yoy), changeText('月', r.mom)].join('・');
         list.insertAdjacentHTML(
           'beforeend',
           `<li class="ev rev">
-             <span class="d">${r.seen ? common.mdw(new Date(`${r.seen}T00:00:00`)) : '—'}</span>
+             ${hasDated ? `<span class="d">${date}</span>` : ''}
              <span class="chip" style="--c:${TYPE_META.revenue.cls}">${TYPE_META.revenue.chip}</span>
              <b>${common.esc(r.code)} ${common.esc(r.name)}</b>
              ${r.seen === todayIso ? '<span class="badge">新</span>' : ''}
