@@ -22,6 +22,7 @@ import {
   statusNotices,
   localDateString,
 } from '../ui/settings-wallpaper.mjs';
+import { holidayOn, mergeThemeConfig } from '../ui/wallpapers/lib/config-holidays.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILTIN = JSON.parse(
@@ -89,6 +90,38 @@ test('休市表：使用者檔只寫部分市場時，其餘市場以內建預�
 
 test('休市表：設定檔不是物件時以內建預設判定', () => {
   assert.deepEqual(holidayReminder(DEFAULTS, null, '2026-12-05')?.markets.map((m) => m.id), ['TPE', 'HKG']);
+});
+
+/** fc-host v0.3.9 寫出的設定檔裡的香港 2027 年休市表（逐字取自該版內建預設，只到 10-08）。 */
+const V039_HKG_2027 = {
+  through: '2027-10-08',
+  days: [
+    { date: '2027-01-01', name: '元旦', src: 'hkex-calendar' },
+    { date: '2027-02-05', name: '農曆除夕', half: true, close: '12:00', src: 'hkex-calendar' },
+    { date: '2027-02-08', name: '農曆春節（初三）', src: 'hkex-calendar' },
+    { date: '2027-02-09', name: '農曆春節（初四）', src: 'hkex-calendar' },
+    { date: '2027-03-26', name: '耶穌受難日', src: 'hkex-calendar' },
+    { date: '2027-03-29', name: '復活節星期一', src: 'hkex-calendar' },
+    { date: '2027-04-05', name: '清明節', src: 'hkex-calendar' },
+    { date: '2027-05-13', name: '佛誕日', src: 'hkex-calendar' },
+    { date: '2027-06-09', name: '端午節', src: 'hkex-calendar' },
+    { date: '2027-07-01', name: '香港特別行政區成立紀念日', src: 'hkex-calendar' },
+    { date: '2027-09-16', name: '中秋節翌日', src: 'hkex-calendar' },
+    { date: '2027-10-01', name: '國慶日', src: 'hkex-calendar' },
+    { date: '2027-10-08', name: '重陽節', src: 'hkex-calendar' },
+  ],
+};
+
+test('升級前寫出的舊設定檔：桌布用內建的香港 2027 全年休市表，設定視窗不提示更新香港', () => {
+  const stale = { holidays: { HKG: { 2027: V039_HKG_2027 } } };
+  const { value, warnings } = mergeThemeConfig(BUILTIN, stale);
+  assert.deepEqual(value.holidays.HKG['2027'], BUILTIN.holidays.HKG['2027']);
+  assert.deepEqual(warnings, []);
+  assert.equal(holidayOn(value, 'HKG', '2027-12-27').status, 'closed', '舊檔沒有的 12 月休市日');
+
+  const r = holidayReminder(BUILTIN, stale, '2026-12-12');
+  assert.ok(!r?.markets.some((m) => m.id === 'HKG'), JSON.stringify(r));
+  assert.deepEqual(r, holidayReminder(BUILTIN, {}, '2026-12-12'), '舊檔不影響任何市場的提醒');
 });
 
 test('休市表提示文字照 spec，附市場與設定檔路徑', () => {

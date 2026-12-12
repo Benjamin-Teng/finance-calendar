@@ -63,8 +63,12 @@ test('mergeThemeConfig：合併後再驗證巢狀內容，內建預設本身零�
   const { value, warnings } = mergeThemeConfig(DEFAULTS, bad);
   const text = warnings.join('\n');
   assert.match(text, /config\.holidays\.TPE\.2026\.days\[0\] 型別應為物件/);
-  assert.match(text, /config\.holidays\.TPE\.2026\.days\[1\]\.date（2026-02-30）不是 YYYY-MM-DD 的真實日期/);
-  assert.deepEqual(value.holidays.TPE['2026'].days, bad.holidays.TPE['2026'].days, '合併結果照 mergeConfig（陣列整份取代）');
+  assert.match(text, /config\.holidays\.TPE\.2026\.days\[\d+\]\.date（2026-02-30）不是 YYYY-MM-DD 的真實日期/);
+  const days = value.holidays.TPE['2026'].days;
+  const [nullDay, badDay] = bad.holidays.TPE['2026'].days;
+  assert.equal(days[0], nullDay, '壞元素原樣保留在最前面');
+  assert.deepEqual(days.filter((d) => d?.date === badDay.date), [badDay], '不存在的日期原樣保留');
+  assert.deepEqual(days.filter((d) => d !== null && d.date !== badDay.date), DEFAULTS.holidays.TPE['2026'].days, '內建的日期照常生效');
   assert.ok(value.holidays.TPE['2027'] === undefined || value.holidays.TPE['2027'], '其他年度不受影響');
 
   // mergeConfig 本身的型別警告仍在、且排在驗證警告之前
@@ -78,7 +82,7 @@ test('頁面：巢狀設定錯誤（days:[null]、不存在的日期）出現在
   assert.equal(state.phase, 'done', state.error);
   const text = state.warnings.join('\n');
   assert.match(text, /config\.holidays\.TPE\.2026\.days\[0\] 型別應為物件/);
-  assert.match(text, /days\[1\]\.date（2026-02-30）不是 YYYY-MM-DD 的真實日期/);
+  assert.match(text, /days\[\d+\]\.date（2026-02-30）不是 YYYY-MM-DD 的真實日期/);
   assert.deepEqual(meta.warnings, state.warnings, '警告隨 meta.warnings 回報宿主');
   assert.equal(new Set(state.warnings).size, state.warnings.length, '同一則警告不重複');
 });

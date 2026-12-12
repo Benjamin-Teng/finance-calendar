@@ -24,8 +24,8 @@
 //
 // ## 函式
 //   validateThemeConfig(config)            → string[] 警告（不拋錯）；由 mergeThemeConfig 在合併後呼叫
-//   mergeThemeConfig(defaults, config)     → { value, warnings }：`mergeConfig`＋`validateThemeConfig`。繪圖頁的
-//                                            `env.withDefaults`（wallpaper.mjs）一律走這裡（task 4.1：巢狀驗證的唯一呼叫點）
+//   mergeThemeConfig(defaults, config)     → { value, warnings }：`mergeConfig`＋休市表新舊資料合併＋`validateThemeConfig`。
+//                                            繪圖頁的 `env.withDefaults`（wallpaper.mjs）與設定視窗的年底提醒都走這裡
 //   holidayOn(config, marketId, localDate, warnings?) → { status: 'closed'|'half'|'special'|'open'|'unknown', name?, close?, session?, src? }
 //   holidayOnAt(config, marketId, nowMs, warnings?)   → 同上；由 markets[].tz 把 UTC 毫秒換成交易所當地日期再查
 //   holidayExpiryReminder(config, todayLocal, warnings?) → string[]：需要更新休市表的市場 id（空陣列＝不用提醒）
@@ -34,7 +34,7 @@
 //   PHRASE_MAX_CHARS                       撕日曆字句建議上限 20 字；validateThemeConfig 對超過者回警告
 //
 // ## 查表函式容錯（task 4.1，3.2 延後項 N3）
-//   宿主（Rust）只做頂層鍵合併、頁面 `mergeConfig` 對陣列整份取代，所以 `markets:[null]`、`days:[null]`、
+//   宿主（Rust）只做頂層鍵合併、頁面合併時把壞元素原樣保留（讓檢查記警告），所以 `markets:[null]`、`days:[null]`、
 //   打錯的 tz 都可能原樣到這裡。查表函式一律不拋錯：不合法的元素略過、tz 不認得或時刻不是有限數字時回
 //   `{ status: 'unknown' }`（畫面上等同開市），並把訊息加進選填的 `warnings`（陣列或 Set；省略＝不收集）。
 
@@ -134,13 +134,52 @@ export function lunarNewYearOf(config, year) {
 }
 
 /**
- * 頁面的主題設定合併＋巢狀驗證（task 4.1）：`mergeConfig(defaults, config)` 後對結果跑
- * `validateThemeConfig`，回傳 `{ value, warnings }`（合併警告在前、驗證警告在後）。宿主 Rust 只做頂層鍵
- * 合併，巢狀內容的錯誤只有這裡會發現；`wallpaper.mjs` 的 `env.withDefaults` 經 `env.warn` 回報宿主。
+ * 內建與使用者都有的某市場某年度：內建已涵蓋的期間以內建為準，再加上使用者自己的日期。
+ *
+ * 宿主首次啟動會把當時的內建預設整份寫成使用者檔，所以使用者檔裡的日期多半是舊版內建的副本。內建的每一筆都有
+ * `src`，藉此分辨：`src` 指到內建出處、又在內建 `through` 以內的是副本，用現在的內建資料；其餘是使用者的。
+ *
+ * `year` 是 `mergeConfig` 的結果（使用者沒寫的鍵已補上內建值）。壞元素（不是物件、日期不是字串）排在最前面
+ * 原樣保留，由 `validateThemeConfig` 記警告。
+ */
+function mergeHolidayYear(builtin, year, sources, at, warnings) {
+  const hasDate = (d) => isPlain(d) && typeof d.date === 'string';
+  const broken = year.days.filter((d) => !hasDate(d));
+  // 沒寫 src 的也不在 sources 內
+  const own = year.days.filter((d) => hasDate(d) && (!Object.hasOwn(sources, d.src) || d.date > builtin.through));
+  const ownDates = new Set(own.map((d) => d.date));
+  const days = [...builtin.days.filter((d) => !ownDates.has(d.date)), ...own];
+  days.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const out = { ...year, days: [...broken, ...days] };
+
+  if (!isRealDate(year.through)) {
+    warnings.push(`${at}.through（${year.through}）不是 YYYY-MM-DD 的真實日期，改用內建的 ${builtin.through}`);
+  }
+  if (!isRealDate(year.through) || year.through <= builtin.through) {
+    // verified 說明的是涵蓋範圍內的資料，跟著 through 的來源走
+    out.through = builtin.through;
+    if (builtin.verified === undefined) delete out.verified;
+    else out.verified = builtin.verified;
+  }
+  return out;
+}
+
+/**
+ * 頁面的主題設定合併＋巢狀驗證：`mergeConfig(defaults, config)` 後，內建已有的休市表年度以 `mergeHolidayYear`
+ * 重組，再對結果跑 `validateThemeConfig`，回傳 `{ value, warnings }`（合併警告在前、驗證警告在後；不改動輸入）。
+ * 內建沒有的年度照用使用者的內容。宿主 Rust 只做頂層鍵合併，巢狀內容的錯誤只有這裡會發現；`wallpaper.mjs` 的
+ * `env.withDefaults` 經 `env.warn` 回報宿主。
  */
 export function mergeThemeConfig(defaults, config) {
-  const merged = mergeConfig(defaults, config ?? {});
-  return { value: merged.value, warnings: [...merged.warnings, ...validateThemeConfig(merged.value)] };
+  const { value, warnings } = mergeConfig(defaults, config ?? {});
+  for (const [market, years] of Object.entries(defaults.holidays ?? {})) {
+    for (const [year, builtin] of Object.entries(years)) {
+      const merged = value.holidays[market];
+      const at = `config.holidays.${market}.${year}`;
+      merged[year] = mergeHolidayYear(builtin, merged[year], defaults.holidaySources ?? {}, at, warnings);
+    }
+  }
+  return { value, warnings: [...warnings, ...validateThemeConfig(value)] };
 }
 
 /**

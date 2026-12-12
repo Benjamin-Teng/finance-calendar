@@ -50,7 +50,7 @@
 //   params        parseQuery 的完整結果（含 warnings）
 //   snapshot      `{ channel, status, data, config, meta, source }`；status 'ok' | 'empty' | 'error'
 //   data, config  payload 的兩半（沒資料時 data 為 null、config 為 {}）
-//   withDefaults(defaults)  `mergeThemeConfig(defaults, config)`（config-holidays.mjs）的包裝：`mergeConfig` 後再跑
+//   withDefaults(defaults)  `mergeThemeConfig(defaults, config)`（config-holidays.mjs）的包裝：`mergeConfig`、休市表新舊資料合併後再跑
 //                 `validateThemeConfig`，回傳合併後設定；合併與巢狀驗證的警告經 `warn` 併入 state.warnings
 //                 （同一則不重複）。task 4.1：宿主只做頂層鍵合併，巢狀設定錯誤只有這裡會發現並回報宿主
 //   warn(message)  主題自己發現的設定問題（例：時段表的星期拼錯）併入 state.warnings；照常畫完、

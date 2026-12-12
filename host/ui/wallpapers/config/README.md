@@ -96,7 +96,7 @@ ICU 把初一算成 2/7，官方日期是 **2/6**。
    （沒有明年的鍵也算）→ 提示更新。`holidayExpiryReminder(config, 今天)` 回傳需要更新的市場 id。部分公布的年度（HKG 2027 只到 10-08）
    同樣會觸發。
 5. **使用者在 `through` 之後新增休市日時，請同時把該年度的 `through` 延伸到已涵蓋的日期。** 沒延伸時日期仍算休市
-   （不會被丟掉；`mergeConfig` 對 `days` 陣列整份取代、`through` 缺鍵由預設補上），但 `validateThemeConfig` 會回警告。
+   （見下方「合併行為」，`through` 缺鍵由預設補上），但 `validateThemeConfig` 會回警告。
 6. **半日市**（`half: true`）當天照常開市、提早收。`close` ＝交易所當地時間（NYSE 13:00、LSE 12:30、HKEX 12:00）。
    精確規則：**當天非 `night` 的時段一律截到 `close`；起點 ≥ `close` 的非 `night` 時段不畫；`night`（期貨）時段照畫。**
    效果：`regular` 在 `close` 結束，收盤 `auction` 與 `post` 自然不畫，開盤 `auction`（例：LSE 07:50）與盤前保留；
@@ -121,7 +121,7 @@ ICU 把初一算成 2/7，官方日期是 **2/6**。
 ### 讀取端檢查（`lib/config-holidays.mjs`）
 
 schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `validateThemeConfig(config)` 負責：回傳**警告字串陣列、不拋錯**，
-**由 task 4.1 接線**：繪圖頁的 `env.withDefaults`（`lib/wallpaper.mjs`）一律呼叫 `mergeThemeConfig`＝`mergeConfig` 後再跑本函式，警告經 `env.warn` 併入頁面 warnings、隨 `meta.warnings` 交宿主記錄（宿主 Rust 只做頂層鍵合併、不重寫這些檢查，見下方「合併行為」）。內建預設零警告。涵蓋：市場表元素不是物件、缺 `id`、`tz` 不是 Intl 認得的 IANA 時區（task 4.1）、不存在的日期（如 2026-02-30）、年度鍵與日期年份不符、
+**由 task 4.1 接線**：繪圖頁的 `env.withDefaults`（`lib/wallpaper.mjs`）一律呼叫 `mergeThemeConfig`（合併後再跑本函式），警告經 `env.warn` 併入頁面 warnings、隨 `meta.warnings` 交宿主記錄（宿主 Rust 只做頂層鍵合併、不重寫這些檢查，見下方「合併行為」）。內建預設零警告。涵蓋：市場表元素不是物件、缺 `id`、`tz` 不是 Intl 認得的 IANA 時區（task 4.1）、不存在的日期（如 2026-02-30）、年度鍵與日期年份不符、
 日期晚於 `through`、同年度日期重複、`holidays` 的市場 id 不在 `markets` 內、`half` 與 `close` 配對、`session` 格式（物件、至少一個鍵、`open` 為 `HH:MM`、`shift` 為 1–180 整數、沒有其他鍵）與不與 `half` 並用、`src` 不在 `holidaySources`、
 `through` 不合法、財報截止日不存在、門檻非正數。同一模組另有 `holidayOn`／`holidayOnAt`（查表）、`holidayExpiryReminder`（年底提醒）、
 `unverifiedHolidayYears`（待複核年度）。
@@ -137,24 +137,47 @@ schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `
   （後者讓 check-jsonschema 順帶擋掉 2026-02-30）。
 - `holidays[].days[].src` 在 schema 中選填。
 
-### 合併行為（宿主頂層合併＋頁面 `mergeConfig`）
+### 合併行為（宿主頂層合併＋頁面 `mergeThemeConfig`）
 
 合併分兩層（task 4.1）：
 
 1. **宿主（Rust，`host/src/wallpaper_config.rs`）只做頂層鍵**：使用者檔的頂層鍵型別與內建預設相同就整個採用使用者的值，
    型別不同改用預設並在記錄檔留警告，缺的頂層鍵補預設並記警告（每次載入一行、點名全部缺鍵），多出來的頂層鍵原樣保留。設定檔損壞（不是合法 JSON 或頂層不是物件）
    時整份改用內建預設、記警告，**使用者的檔案不覆寫也不搬走**；缺檔時宿主啟動會寫出一份完整的內建預設供編輯。
-2. **頁面 `mergeThemeConfig`（`mergeConfig`＋`validateThemeConfig`）負責巢狀內容**，是巢狀補齊與驗證的單一事實來源，
-   由 `env.withDefaults` 呼叫，巢狀錯誤的警告經 `meta.warnings` 進宿主記錄。下面的規則都是 `mergeConfig` 這一層。
+2. **頁面 `mergeThemeConfig`（`mergeConfig`＋休市表新舊資料合併＋`validateThemeConfig`）負責巢狀內容**，是巢狀補齊與
+   驗證的單一事實來源，由 `env.withDefaults` 呼叫，巢狀錯誤的警告經 `meta.warnings` 進宿主記錄。
 
 因此宿主送給頁面的 `holidays` 可能只有使用者寫的那幾個年度；其他年度由頁面與自己的內建預設合併補回。
-凡是在頁面以外讀這份設定的地方（例如 4.8 設定視窗的年底提醒），同樣要先經 `mergeThemeConfig`（或至少 `mergeConfig`）。
+凡是在頁面以外讀這份設定的地方（例如 4.8 設定視窗的年底提醒），同樣要先經 `mergeThemeConfig`。
 
-頁面 `mergeConfig`：物件逐鍵遞迴合併、**陣列整個取代**、型別不符退回預設並警告。因此：
+頁面 `mergeConfig`：物件逐鍵遞迴合併、**陣列整個取代**、型別不符退回預設並警告。`markets[]`、`orderSeasons[]`、各詞庫
+因此在使用者提供時整份取代（可以刪項目）。休市表的 `days` 另依下一節合併。
 
-- `holidays` 是「市場 → 年度」的巢狀物件，使用者可只補新年度（例：`{"holidays":{"TPE":{"2027":{"through":"2027-12-31","days":[...]}}}}`），
-  不會蓋掉其他年度。補**既有**年度的 `days` 時，陣列整份取代，且要依第 5 點同時給 `through`。
-- `markets[]`、`orderSeasons[]`、各詞庫是陣列，使用者一旦提供就整份取代（可以刪項目）。
+#### 休市表的新舊資料合併
+
+使用者的設定檔由宿主在第一次啟動時寫出，裡面的休市表是當時內建資料的副本。升級後內建休市表會更新，所以合併時以 `src`
+分辨「舊副本」與「使用者自己加的」。使用者的檔案不會被改寫。
+
+內建已有該市場該年度時：
+
+- 內建的日期全部採用。
+- 使用者的日期符合任一條就保留：沒有 `src`、`src` 不在內建的 `holidaySources`、日期晚於內建的 `through`。
+- 同一天兩邊都有時，保留下來的使用者日期優先。
+- `through` 取較晚的；使用者的 `through` 不是真實日期時用內建的並記警告。
+- `verified` 以內建為準，使用者的 `through` 較晚時用使用者的值。
+- `days` 依日期排序，所以警告訊息裡的 `days[n]` 是合併後的位置；不是物件或日期不是字串的元素排在最前面。
+
+內建沒有的年度照用使用者的整份內容
+（例：`{"holidays":{"TPE":{"2028":{"through":"2028-12-31","days":[...]}}}}`），其他年度不受影響。
+
+使用者要調整休市表時：
+
+| 想做的事 | 在 `holidays.<市場>.<年度>.days` 的寫法 |
+|---|---|
+| 加一天休市日（例：臨時休市） | 加一筆，不寫 `src`：`{ "date": "2027-07-15", "name": "颱風休市" }` |
+| 更動內建的某一天（例：改成半日市） | 修改該筆並拿掉 `src`；`src` 還在時會採用內建的內容 |
+
+從設定檔刪掉內建的日期沒有效果：舊副本本來就可能缺少後來新增的日期，無法分辨是不是刻意刪除。
 
 ## 休市表的官方出處（查證日期 2026-10-02，2026-11-28 複查並補 2027 年底與 2028 年）
 
