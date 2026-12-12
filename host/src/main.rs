@@ -30,6 +30,7 @@ mod app_icon;
 mod data;
 mod desktop;
 mod fetch;
+mod holiday_sync;
 mod layout;
 mod logging;
 #[cfg(feature = "probe-render")]
@@ -136,6 +137,9 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             fetch::status::get_fetch_status,
             fetch::activity::get_fetch_activity,
             fetch::manual::request_fetch_now,
+            holiday_sync::get_holiday_table,
+            holiday_sync::get_holiday_sync,
+            holiday_sync::request_holiday_sync,
         ]
     }
     #[cfg(feature = "self-test-ipc")]
@@ -160,6 +164,9 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             fetch::status::get_fetch_status,
             fetch::activity::get_fetch_activity,
             fetch::manual::request_fetch_now,
+            holiday_sync::get_holiday_table,
+            holiday_sync::get_holiday_sync,
+            holiday_sync::request_holiday_sync,
             self_test_ipc::self_test_set_manual_pause,
             self_test_ipc::self_test_quit,
             self_test_ipc::self_test_unregister_restart,
@@ -233,6 +240,8 @@ fn build_ui(handle: &tauri::AppHandle, params: UiParams) {
     // fetch-progress-and-manual-refresh：抓取活動狀態在小工具建立之前登記，小工具一載入就查得到（排程執行緒在本函式
     // 最後才啟動；它第一次醒來送出的值與這裡的初始值相同）。只登記 managed state，不啟動任何東西。
     fetch::scheduler::register_activity(handle);
+    // 目前採用的休市表也在小工具建立之前登記：時鐘與休市行事曆一載入就會查。
+    holiday_sync::register(handle);
 
     // task 3.1：依設定建立所有開啟的小工具視窗（首次啟動＝五個財經小工具）。setup 在
     // 主執行緒、事件迴圈已就緒，Tauri 允許在此建立視窗。
@@ -392,6 +401,9 @@ fn build_ui(handle: &tauri::AppHandle, params: UiParams) {
     // 執行緒之後：抓取寫出的 `tw_events.json` 由上面的輪詢在 30 秒內撿起。控制把手進 managed
     // state，供系統匣「結束」停止它（`tray::quit`）。
     fetch::scheduler::spawn_for_app(handle);
+
+    // 休市表的每月自動檢查與手動同步（專用執行緒，見 `holiday_sync` 模組文件）。
+    holiday_sync::spawn_for_app(handle);
 }
 
 /// 處理一個手動重複啟動的 single-instance 交接（開啟設定視窗）。UI 已建立（或更新器停用）時由回呼直接呼叫；
@@ -686,6 +698,7 @@ fn main() {
                     // 結束」）都至少設一次抓取排程的停止旗標（非阻塞）；要等它停下的路徑自己呼叫
                     // `fetch::scheduler::stop_app`。
                     fetch::scheduler::request_stop_app(app);
+                    holiday_sync::request_stop_app(app);
                     // bug-leaked-renderer 修正輪 1（L3）：系統匣「結束」以外的 app.exit 路徑也處置前一個
                     // 渲染 browser 行程；主執行緒上不等待，工作階段結束中則交給系統。
                     wallpaper_render::settle_on_event_loop_exit(app);

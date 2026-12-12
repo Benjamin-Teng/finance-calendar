@@ -613,6 +613,8 @@ pub(crate) fn quit(app: &AppHandle) {
     // data-layer-rust task 5.2：先通知抓取排程停止（只設旗標、不等；進行中的一輪在下一個來源邊界停下、
     // 不寫半份檔）。等它收尾放在下面的結束執行緒，主執行緒不等；沒有結束執行緒的路徑照舊立即結束。
     crate::fetch::scheduler::request_stop_app(app);
+    // 休市表同步只要求停止，不等進行中的下載。
+    crate::holiday_sync::request_stop_app(app);
 
     // dynamic-wallpaper task 4.7b（spec「還原原桌布」Scenario「系統匣結束」）：有桌布協調迴圈時，
     // 結束前先請它停止渲染並還原原桌布（含全域填滿方式），等它回報（上限見 `ExitLimits`）後才結束。

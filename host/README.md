@@ -45,6 +45,8 @@ cargo build                # debug build（Tauri 顯示主控台輸出）
 | 本機記錄檔 | `%LOCALAPPDATA%\tw.fintools.fc-host\logs\` | 每日輪替、保留 7 天，`log::info!`/`warn!`/`error!` 輸出 |
 | 資料目錄（預設） | `%LOCALAPPDATA%\tw.fintools.fc-host\data` | 可在設定改；宿主抓取的輸出 `tw_events.json` 寫在這裡 |
 | 抓取排程紀錄 | `%LOCALAPPDATA%\tw.fintools.fc-host\fetch-state.json` | 上一輪開始／完成時間與是否有來源成功；不在資料目錄，壞掉或不存在視同錯過、會補抓 |
+| 同步的休市表 | `%LOCALAPPDATA%\tw.fintools.fc-host\holidays.json` | 版次比內建的大才採用；壞掉或不存在時用內建的休市表 |
+| 休市表檢查紀錄 | `%LOCALAPPDATA%\tw.fintools.fc-host\holiday-sync-state.json` | 上次成功檢查的時間、上次嘗試的時間與結果；壞掉或不存在視同沒檢查過 |
 
 `settings.json` 的 `widgets.<id>.font_scale`（每個小工具各自一個，在編輯版面時於小工具右上角用 A−／A+ 調整，設定視窗
 沒有字級滑桿）：預設 `1.0`，範圍 0.5–3.0、間距 0.1（讀檔與存檔都會夾值、取整到 0.1 的倍數）。字級＝小工具依自身
@@ -274,3 +276,6 @@ node host/tests/compare/compare.mjs --widget clock   # 只跑時鐘的情境
 在 `host/tests/*.test.mjs`，各檔為獨立腳本（非 `node:test` runner），逐一以
 `node host/tests/<檔名>.test.mjs` 執行；PASS／FAIL 與失敗原因印在 stdout/stderr，結束碼
 0＝通過。
+
+改了預設設定檔的休市表後，執行 `node host/tools/publish-holidays.mjs` 更新發布檔 `docs/holidays.json`（內容有變才增加版次）。
+維護步驟見 `host/ui/wallpapers/config/README.md`「每年更新休市表」。

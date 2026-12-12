@@ -639,6 +639,7 @@ mod tests {
             pos("recovery::spawn_watchdog(handle);"),
             pos("desktop::spawn_gatekeeper("),
             pos("fetch::scheduler::spawn_for_app(handle);"),
+            pos("holiday_sync::spawn_for_app(handle);"),
         ];
         assert!(
             widgets < check && check < render,

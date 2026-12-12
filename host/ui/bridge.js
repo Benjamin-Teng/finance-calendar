@@ -13,7 +13,7 @@
 // 選通道），之後只對這個 webview 投遞。handler 收到的仍是 `{ payload: { channel, generation, snapshot } }`，
 // 與舊事件的 `event.payload` 同形，呼叫端（widget.html）不需改。其他頁面即使自己用裸
 // `window.__TAURI__.event.listen('data', ...)` 也收不到任何東西（核心不再 emit `data` 事件）。
-// `settings`／`edit-mode`／`pause`／`widget-font`／`fetch-activity` 仍是廣播事件，走
+// `settings`／`edit-mode`／`pause`／`widget-font`／`fetch-activity`／`holiday-sync` 仍是廣播事件，走
 // `getCurrentWebviewWindow().listen(...)`（`fetch-activity` 的 payload 另經 `normalizeFetchActivity`
 // 正規化，見該函式）。
 //
@@ -477,6 +477,59 @@ export async function requestFetchNow() {
   return { outcome: t?.requestFetchNowOutcome ?? 'started' };
 }
 
+// ── 休市表同步（change holiday-sync，design.md D3／D5；host/src/holiday_sync.rs） ─────────────────────
+
+/** `get_holiday_table() -> { revision, table }`：目前採用的休市表，採用內建時 `table` 為 `null`。任何頁面都能
+ * 呼叫。沒有宿主時回 `null`，測試以 `__bridgeTest.holidayTable` 指定回覆。 */
+export async function getHolidayTable() {
+  if (hasTauri) {
+    return invoke('get_holiday_table');
+  }
+  return (typeof window !== 'undefined' && window.__bridgeTest?.holidayTable) || null;
+}
+
+/** fixture 模式的預設同步狀態。 */
+const FIXTURE_HOLIDAY_SYNC = {
+  running: false,
+  enabled: true,
+  revision: 1,
+  last_success: '2026-12-01T01:00:00Z',
+  outcome: { kind: 'up_to_date' },
+};
+
+/** `get_holiday_sync() -> { running, enabled, revision, last_success, outcome }`（只收設定視窗），與 `holiday-sync`
+ * 事件的內容相同。呼叫端須先 `listen('holiday-sync', ...)` 再查，查詢期間收到的事件優先。查詢失敗回 `null`
+ * ＝未知，等下一筆事件校正。fixture 模式以 `__bridgeTest.holidaySync` 覆寫、`holidaySyncError` 模擬失敗。 */
+export async function getHolidaySync() {
+  if (hasTauri) {
+    try {
+      return await invoke('get_holiday_sync');
+    } catch {
+      return null;
+    }
+  }
+  if (window.__bridgeTest?.holidaySyncError) {
+    return null;
+  }
+  return window.__bridgeTest?.holidaySync ?? FIXTURE_HOLIDAY_SYNC;
+}
+
+/** `request_holiday_sync() -> { outcome: 'started' | 'already_running' | 'disabled' }`（只收設定視窗）。不等結果，
+ * 之後的變化看 `holiday-sync` 事件；宿主拒絕時 reject。fixture 模式的掛鉤比照 `requestFetchNow`。 */
+export async function requestHolidaySync() {
+  if (hasTauri) {
+    return invoke('request_holiday_sync');
+  }
+  const t = window.__bridgeTest;
+  if (t) {
+    t.requestHolidaySyncCalls += 1;
+    if (t.requestHolidaySyncError) {
+      throw t.requestHolidaySyncError;
+    }
+  }
+  return { outcome: t?.requestHolidaySyncOutcome ?? 'started' };
+}
+
 /** `select_wallpaper_theme(theme, spotlightAnswer)` → `{ outcome, settings }`。`spotlightAnswer`：
  * `null`＝還沒問、`true`＝確認、`false`＝取消。fixture 模式照 Rust 端同一條規則模擬（要問時不存檔），
  * 並把收到的答案記在 `__bridgeTest.lastThemeSelection` 供測試檢查。 */
@@ -597,6 +650,13 @@ if (!hasTauri && typeof window !== 'undefined') {
     requestFetchNowOutcome: null,
     requestFetchNowError: null,
     requestFetchNowCalls: 0,
+    // 休市表同步：見 `getHolidayTable`、`getHolidaySync`、`requestHolidaySync`。
+    holidayTable: null,
+    holidaySync: null,
+    holidaySyncError: null,
+    requestHolidaySyncOutcome: null,
+    requestHolidaySyncError: null,
+    requestHolidaySyncCalls: 0,
     settingsOverride: null,
     // widget-font-scale-per-widget：fixture 字級初始值與「下一次調整字級失敗」掛鉤（見
     // `getWidgetFontState`／`adjustWidgetFontScale`）。

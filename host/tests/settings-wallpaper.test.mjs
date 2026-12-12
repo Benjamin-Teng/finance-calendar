@@ -124,15 +124,11 @@ test('升級前寫出的舊設定檔：桌布用內建的香港 2027 全年休�
   assert.deepEqual(r, holidayReminder(BUILTIN, {}, '2026-12-12'), '舊檔不影響任何市場的提醒');
 });
 
-test('休市表提示文字照 spec，附市場與設定檔路徑', () => {
-  const text = holidayNoticeText(
-    { year: 2027, markets: [{ id: 'TPE', name: '台北' }] },
-    'C:\\x\\wallpaper-config.json',
-  );
-  assert.match(text, /請更新明年的休市表/);
-  assert.match(text, /台北（TPE）/);
-  assert.match(text, /2027/);
-  assert.ok(text.includes('C:\\x\\wallpaper-config.json'));
+test('休市表提示文字：列出市場，引導按「同步休市表」並說明同步後仍提示的原因', () => {
+  const text = holidayNoticeText({ year: 2027, markets: [{ id: 'TPE', name: '台北' }] });
+  assert.ok(text.includes('台北（TPE）沒有 2027 年的資料'), text);
+  assert.ok(text.includes('「同步休市表」'), text);
+  assert.ok(text.includes('代表交易所尚未公布'), text);
 });
 
 // task 6.4（審查 R2b nit）：下一年度只有部分月份的市場（HKG 2027 只到 10/08）不得說成「沒有資料」。
@@ -145,8 +141,7 @@ test('休市表提示文字：下一年度不完整的市場寫「只到 …」�
       ['HKG', '2027-10-08'],
     ],
   );
-  const text = holidayNoticeText(r, '');
-  assert.match(text, /請更新明年的休市表/);
+  const text = holidayNoticeText(r);
   assert.ok(text.includes('香港（HKG）只到 2027-10-08'), text);
   assert.ok(!/香港（HKG）[^，、；]*沒有/.test(text), text);
   assert.ok(text.includes('台北（TPE）沒有 2027 年的資料'), text);

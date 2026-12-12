@@ -2148,6 +2148,18 @@ fn theme_config_change_redraws_current_theme() {
 }
 
 #[test]
+fn new_holiday_table_redraws_current_theme() {
+    let env = Env::new("holidays", WallpaperTheme::Astrolabe);
+    let mut c = env.coordinator();
+    env.step(&mut c, &[Wake::Startup]);
+    assert_eq!(env.render_count(), 2);
+    env.step(&mut c, &[Wake::HolidaysChanged]);
+    assert_eq!(env.render_count(), 4, "{}", env.log_text());
+    env.step(&mut c, &[Wake::DataChanged]);
+    assert_eq!(env.render_count(), 4, "只重畫一次");
+}
+
+#[test]
 fn yield_applies_theme_none_and_notifies() {
     let env = Env::new("yield", WallpaperTheme::Astrolabe);
     let mut c = env.coordinator();
@@ -3037,6 +3049,7 @@ fn theme_none_touches_no_com_no_files_and_no_monitor_queries() {
         Wake::DisplayChanged,
         Wake::DpiChanged,
         Wake::DataChanged,
+        Wake::HolidaysChanged,
         Wake::Timer,
         Wake::PauseChanged,
         Wake::TimeChanged,

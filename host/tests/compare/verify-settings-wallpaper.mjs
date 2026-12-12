@@ -12,7 +12,7 @@
 //   spotlight-dialog     點選某主題 → 焦點確認對話（spec「原桌布為 Windows 焦點時先提醒」）
 //   spotlight-cancelled  對話按取消 → 主題維持「不接管」、送出的答案是 false
 //   spotlight-awaiting   協調迴圈自己在等確認 → 開頁即顯示對話
-//   holiday-expiring     本機日期 12/05、休市表缺明年 → 「請更新明年的休市表」
+//   holiday-expiring     本機日期 12/05、休市表缺明年 → 引導按「同步休市表」
 //   holiday-not-yet      本機日期 12/01 → 不提示
 //   backup-hint          常駐備份提示（各狀態都檢查；另截主題選單＋提示的特寫）
 //   theme-<id>           各主題選中
@@ -92,6 +92,9 @@ async function common(session, failures, label) {
   );
   if (themes !== THEMES.join(',')) failures.push(`${label}：主題選單順序不對（${themes}）`);
 }
+
+/** 沒有任何年度的休市表，讓年底提醒不受內建資料更新影響。 */
+const EMPTY_TABLE = { revision: 1, table: { holidays: {}, holidaySources: {} } };
 
 const scenarios = [
   {
@@ -205,10 +208,10 @@ const scenarios = [
   },
   {
     name: 'holiday-expiring',
-    init: { today: '2026-12-05' },
+    init: { today: '2026-12-05', holidayTable: EMPTY_TABLE },
     async check(session, f) {
       const t = await text(session, '#wallpaper-notices');
-      if (!t.includes('請更新明年的休市表') || !t.includes('wallpaper-config.json')) {
+      if (!t.includes('休市表還沒有涵蓋到 2027 年底') || !t.includes('「同步休市表」')) {
         f.push(`holiday-expiring：提示不對（「${t}」）`);
       }
       await screenshot(session, 'holiday-expiring');
@@ -216,7 +219,7 @@ const scenarios = [
   },
   {
     name: 'holiday-not-yet',
-    init: { today: '2026-12-01' },
+    init: { today: '2026-12-01', holidayTable: EMPTY_TABLE },
     async check(session, f) {
       const t = await text(session, '#wallpaper-notices');
       if (t.includes('休市表')) f.push(`holiday-not-yet：12/01 不應提示（「${t}」）`);

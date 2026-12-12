@@ -159,6 +159,13 @@ impl StopSignal {
         self.manual.load(Ordering::SeqCst)
     }
 
+    /// 還沒要求停止才執行 `f`；與 [`StopSignal::request`] 互斥，`request` 返回之後 `f` 不會還在執行，也不會再開始。
+    /// `request` 會等 `f` 做完，所以 `f` 只放很快結束的工作（寫小檔），不放連網。
+    pub fn run_unless_stopped<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        (!self.is_stopped()).then(f)
+    }
+
     /// 睡 `timeout`，被停止要求或手動要求喚醒就提早返回。回傳值**只表示是否已要求停止**；手動要求留給迴圈下一次醒來取走。
     pub fn wait(&self, timeout: StdDuration) -> bool {
         let guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);

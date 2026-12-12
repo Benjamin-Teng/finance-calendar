@@ -6,7 +6,7 @@
 // - 主題選單（spec desktop-wallpaper「桌布主題選擇」）：「不接管」與五套主題，id 與
 //   host/src/settings.rs `WallpaperTheme` 的字串一致。
 // - 休市表快過期（spec wallpaper-themes「休市表快過期」）：以繪圖頁同一套規則判定——先
-//   `mergeThemeConfig(內建預設, 宿主送來的設定)` 逐層合併（宿主 Rust 只做頂層合併），再
+//   `mergeThemeConfig(預設設定, 宿主送來的設定)` 逐層合併（宿主 Rust 只做頂層合併），再
 //   `holidayExpiryReminder`（host/ui/wallpapers/lib/config-holidays.mjs：本機日期距 12/31 不足
 //   30 天，且任一市場最晚的 through 早於明年 12/31）。不在 Rust 另寫一份，避免兩套規則分岔
 //   （例如使用者檔只寫了部分市場時，頂層合併會讓其他市場「消失」）。
@@ -40,8 +40,17 @@ export function localDateString(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
+/** 設定檔 `markets` 的市場 id → 中文名稱。 */
+export function marketNames(config) {
+  return new Map(
+    (Array.isArray(config?.markets) ? config.markets : [])
+      .filter((m) => m && typeof m.id === 'string')
+      .map((m) => [m.id, typeof m.name === 'string' ? m.name : m.id]),
+  );
+}
+
 /**
- * 休市表快過期判定。`defaults`＝內建預設（wallpaper-config.default.json），`config`＝宿主送來的設定
+ * 休市表快過期判定。`defaults`＝頁面的預設設定（休市表是目前採用的那一份，見 lib/default-config.mjs），`config`＝宿主送來的設定
  * （Rust 頂層合併後；`null`／非物件時視為空設定）。回傳 `null`（不用提示）或
  * `{ year, markets: [{ id, name, through }] }`（`year`＝缺的年度；`through`＝該市場休市表最晚涵蓋到的
  * 日期，沒有任何年度時為 `null`——task 6.4：下一年度只有部分月份時提示要寫「只到 …」，不是「沒有資料」）。
@@ -51,11 +60,7 @@ export function holidayReminder(defaults, config, todayLocal) {
   const { value } = mergeThemeConfig(defaults, plain);
   const ids = holidayExpiryReminder(value, todayLocal);
   if (ids.length === 0) return null;
-  const names = new Map(
-    (Array.isArray(value.markets) ? value.markets : [])
-      .filter((m) => m && typeof m.id === 'string')
-      .map((m) => [m.id, typeof m.name === 'string' ? m.name : m.id]),
-  );
+  const names = marketNames(value);
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const holidays = isObj(value.holidays) ? value.holidays : {};
   const latestThrough = (id) =>
@@ -71,10 +76,10 @@ export function holidayReminder(defaults, config, todayLocal) {
 }
 
 /**
- * 休市表快過期的提示文字（spec「請更新明年的休市表」，附市場與設定檔路徑）。每個市場依實際涵蓋範圍
- * 描述：下一年度已有部分月份＝「只到 YYYY-MM-DD」，完全沒有＝「沒有 YYYY 年的資料」（task 6.4）。
+ * 休市表快過期的提示文字：列出市場與涵蓋範圍，引導按「同步休市表」。每個市場依實際涵蓋範圍描述：
+ * 下一年度已有部分月份＝「只到 YYYY-MM-DD」，完全沒有＝「沒有 YYYY 年的資料」（task 6.4）。
  */
-export function holidayNoticeText(reminder, configPath) {
+export function holidayNoticeText(reminder) {
   const firstDay = `${reminder.year}-01-01`;
   const markets = reminder.markets
     .map((m) => {
@@ -84,8 +89,10 @@ export function holidayNoticeText(reminder, configPath) {
         : `${label}沒有 ${reminder.year} 年的資料`;
     })
     .join('、');
-  const where = configPath ? `設定檔：${configPath}` : '';
-  return `請更新明年的休市表：${markets}，還沒有涵蓋到 ${reminder.year} 年底，桌布會把未知日期當成一般交易日。${where}`;
+  return (
+    `休市表還沒有涵蓋到 ${reminder.year} 年底：${markets}。桌布會把未知日期當成一般交易日。` +
+    '請按視窗最下方的「同步休市表」；同步後仍看到這則提示，代表交易所尚未公布。'
+  );
 }
 
 /**

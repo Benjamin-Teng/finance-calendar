@@ -273,6 +273,12 @@ impl ReqwestFetch {
         Self::with_client(with_auto_proxy(Self::builder()), MIN_HOST_GAP)
     }
 
+    /// 連本機測試伺服器用：不經系統代理、不等主機間隔，其餘設定與正式環境相同。
+    #[cfg(test)]
+    pub(crate) fn loopback() -> Self {
+        Self::with_client(Self::builder().no_proxy(), Duration::ZERO).expect("建立 HTTP client")
+    }
+
     fn with_client(builder: reqwest::ClientBuilder, gap: Duration) -> Result<Self, FetchError> {
         let client = builder.build().map_err(|e| {
             FetchError::Network(format!("無法建立 HTTP client：{}", classify_text(&e)))

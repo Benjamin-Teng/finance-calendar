@@ -85,6 +85,9 @@ node host/tests/compare/verify-settings-widget-toggle-reject.mjs
 # 設定視窗：台股動態事件類型的滑鼠、觸控與鍵盤排序；--shots <資料夾> 另存一般狀態與拖曳途中的截圖
 node host/tests/compare/verify-settings-dynamic-order.mjs
 
+# 設定視窗：「同步休市表」的各種狀態、年底提醒重算、窄寬度；--shots <資料夾> 另存截圖
+node host/tests/compare/verify-settings-holiday-sync.mjs
+
 # 休市行事曆：切檢視、翻頁、篩選、重新載入保留偏好、跨日、最小框版面、編輯版面字級鈕、設定視窗名稱
 node host/tests/compare/verify-holiday-calendar.mjs
 ```

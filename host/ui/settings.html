@@ -64,6 +64,10 @@
       事件優先），依 `{ running, enabled, last }` 更新按鈕與「更新中…」前綴；一輪結束（`running` 由真變假）
       或啟用與否改變時重查一次 `get_fetch_status`，上次更新時間與「未抓取」原因因此不需重開視窗就會更新。
 
+      同步休市表（change holiday-sync design.md D6）：休市表狀態列與按鈕，純邏輯在 `settings-holiday-sync.mjs`。
+      頁面先 `listen('holiday-sync')` 再查 `get_holiday_sync`，按鈕呼叫 `request_holiday_sync`。宿主採用新的休市表後，
+      `followDefaultConfig` 重新載入，「動態桌布」區的年底提醒隨即重算。
+
       無 Tauri（本機瀏覽器開頁，D11 對照測試／CDP 驅動可用）時 bridge.js 改讀
       `fixtures/settings.json`；`update_settings` 在該模式下只更新記憶體內快取、不落地，見
       bridge.js 檔頭說明。
@@ -442,6 +446,9 @@
         justify-content: flex-end;
         margin-top: 8px;
       }
+      .fetch-actions + .fetch-status {
+        margin-top: 12px;
+      }
       .fetch-actions button {
         padding: 5px 14px;
         border-radius: 6px;
@@ -523,10 +530,11 @@
         SPOTLIGHT_WARNING,
         holidayReminder,
         holidayNoticeText,
+        marketNames,
         statusNotices,
         localDateString,
       } from './settings-wallpaper.mjs';
-      import { loadDefaultConfig } from './wallpapers/lib/default-config.mjs';
+      import { followDefaultConfig } from './wallpapers/lib/default-config.mjs';
       import {
         DATA_SOURCES,
         LICENSE_URL,
@@ -535,6 +543,7 @@
         refreshReplyNote,
         refreshErrorNote,
       } from './settings-fetch.mjs';
+      import { SYNC_LABEL, holidaySyncDisplay, syncErrorNote, syncReplyNote } from './settings-holiday-sync.mjs';
       import { attachTypeOrder } from './settings-type-order.mjs';
 
       /** id → 中文顯示名稱（registry.js 只有給小工具內容用的清單，沒有這份文案）。 */
@@ -643,9 +652,9 @@
       const WALLPAPER_POLL_MS = 3000;
       const THEME_LABELS = Object.fromEntries(THEME_OPTIONS.map((o) => [o.id, o.label]));
       /** 主題設定檔快取：`version`＝`config_version`（變了才重取）。 */
-      const wallpaperConfig = { version: undefined, path: '', config: null };
-      /** 內建預設設定檔（休市表判定用；只載入一次）。 */
-      let defaultConfigPromise = null;
+      const wallpaperConfig = { version: undefined, config: null };
+      /** 頁面的預設設定，休市表是目前採用的那一份（年底提醒與市場名稱用；null＝還沒讀到）。 */
+      let defaultConfig = null;
       /** 焦點確認對話是否開著（同時只開一個）。 */
       let spotlightDialogOpen = false;
       /** 協調迴圈這一段「等焦點確認」已回答過（狀態還沒更新前不重複開對話）。 */
@@ -778,20 +787,27 @@
         if (wallpaperConfig.version !== undefined && wallpaperConfig.version === version) return;
         const view = await bridge.getWallpaperConfig();
         wallpaperConfig.version = version;
-        wallpaperConfig.path = view?.path ?? '';
         wallpaperConfig.config = view?.config ?? null;
       }
 
-      /** 休市表快過期提示（主題為「不接管」時也顯示：使用者可能正要選主題）。讀不到內建預設時不提示。 */
-      async function holidayNotice() {
-        defaultConfigPromise ??= loadDefaultConfig().catch((err) => {
-          console.warn('settings：內建預設設定讀取失敗，略過休市表提示', err);
-          return null;
-        });
-        const defaults = await defaultConfigPromise;
-        if (!defaults) return null;
-        const reminder = holidayReminder(defaults, wallpaperConfig.config, todayLocal());
-        return reminder ? { kind: 'warn', text: holidayNoticeText(reminder, wallpaperConfig.path) } : null;
+      /** 休市表快過期提示（主題為「不接管」時也顯示：使用者可能正要選主題）。讀不到預設設定時不提示。 */
+      function holidayNotice() {
+        if (!defaultConfig) return null;
+        const reminder = holidayReminder(defaultConfig, wallpaperConfig.config, todayLocal());
+        return reminder ? { kind: 'warn', text: holidayNoticeText(reminder) } : null;
+      }
+
+      /** 載入預設設定；宿主採用新的休市表時重新載入並立即重算年底提醒。 */
+      function followHolidayTable() {
+        return followDefaultConfig(
+          (config) => {
+            const reloaded = defaultConfig !== null;
+            defaultConfig = config;
+            renderHolidaySync();
+            if (reloaded) refreshWallpaper();
+          },
+          (err) => console.warn('settings：預設設定讀取失敗，略過休市表提示', err),
+        ).ready;
       }
 
       function renderWallpaperNotices(notices) {
@@ -822,7 +838,7 @@
           console.warn('settings：讀取主題設定檔失敗', err);
         }
         const notices = statusNotices(status);
-        const holiday = await holidayNotice();
+        const holiday = holidayNotice();
         if (holiday) notices.push(holiday);
         renderWallpaperNotices(notices);
 
@@ -1200,6 +1216,21 @@
           ),
           statusBox,
           el('div', { class: 'fetch-actions' }, refreshButton),
+          // 狀態列常駐、只換內容，讀屏軟體才會念出同步結果。
+          el(
+            'div',
+            { class: 'fetch-status', id: 'holiday-sync-status', role: 'status' },
+            '查詢休市表狀態中…',
+          ),
+          el(
+            'div',
+            { class: 'fetch-actions' },
+            el(
+              'button',
+              { type: 'button', id: 'holiday-sync', disabled: true, onclick: () => requestHolidaySync() },
+              SYNC_LABEL,
+            ),
+          ),
         );
       }
 
@@ -1232,6 +1263,8 @@
         const button = document.getElementById('fetch-refresh');
         button.textContent = display.button.text;
         button.disabled = display.button.disabled;
+        // 休市表同步用同一個抓取開關，停用與原因跟著抓取狀態走。
+        renderHolidaySync();
       }
 
       /** 查一次抓取狀態並重畫；查詢失敗只顯示「查詢失敗」，不影響其他區塊。 */
@@ -1277,6 +1310,60 @@
         } finally {
           fetchView.requesting = false;
           renderFetchControls();
+        }
+      }
+
+      // ── 休市表同步（change holiday-sync）─────────────────────────────────────────
+
+      const holidayView = {
+        loaded: false, // 第一次查詢或事件之前不畫
+        sync: null, // null＝未知（查詢失敗，等 holiday-sync 事件校正）
+        requesting: false,
+        note: null, // request_holiday_sync 被拒時的說明
+      };
+
+      function renderHolidaySync() {
+        if (!holidayView.loaded || !fetchView.loaded) return;
+        const display = holidaySyncDisplay({
+          ...holidayView,
+          status: fetchView.status,
+          names: marketNames(defaultConfig),
+        });
+        const button = document.getElementById('holiday-sync');
+        button.textContent = display.button.text;
+        button.disabled = display.button.disabled;
+
+        const box = document.getElementById('holiday-sync-status');
+        box.className = `fetch-status ${display.tone}`;
+        const lines = [
+          el('div', { id: 'holiday-sync-text' }, display.text),
+          ...display.detail.map((line) => el('div', { class: 'fetch-detail' }, line)),
+        ];
+        // 內容沒變就不換節點，免得讀屏軟體重念一次。
+        if (box.textContent !== lines.map((n) => n.textContent).join('')) box.replaceChildren(...lines);
+      }
+
+      function applyHolidaySync(sync) {
+        // 新的一次檢查開始：上一次按下留下的說明已過時。
+        if (sync?.running) holidayView.note = null;
+        Object.assign(holidayView, { loaded: true, sync });
+        renderHolidaySync();
+      }
+
+      async function requestHolidaySync() {
+        if (holidayView.requesting) return;
+        Object.assign(holidayView, { requesting: true, note: null });
+        renderHolidaySync();
+        try {
+          const reply = await bridge.requestHolidaySync();
+          holidayView.note = syncReplyNote(reply);
+          // 頁面上的抓取狀態可能還是舊的：重查一次，換成「未抓取」原因。
+          if (reply?.outcome === 'disabled') refreshFetchStatus();
+        } catch (err) {
+          holidayView.note = syncErrorNote(err);
+        } finally {
+          holidayView.requesting = false;
+          renderHolidaySync();
         }
       }
 
@@ -1391,6 +1478,13 @@
           }
         });
 
+        // 休市表同步狀態：先 listen 再查詢，查詢在途期間收到的事件優先。
+        let holidaySyncEvent = false;
+        await bridge.listen('holiday-sync', (event) => {
+          holidaySyncEvent = true;
+          applyHolidaySync(event.payload);
+        });
+
         current = await bridge.getSettings();
         renderForm(current);
 
@@ -1401,6 +1495,10 @@
         // 抓取狀態（task 5.5）：開頁時查一次（查詢失敗在函式內處理，不影響後面的桌布區塊）；之後由
         // fetch-activity 事件觸發重查。
         await refreshFetchStatus();
+
+        const queriedSync = await bridge.getHolidaySync();
+        if (!holidaySyncEvent) applyHolidaySync(queriedSync);
+        await followHolidayTable();
 
         // 動態桌布狀態（task 4.8）：開頁時查一次，之後每 3 秒查一次（只讀快照，不等協調迴圈）。
         await refreshWallpaper();

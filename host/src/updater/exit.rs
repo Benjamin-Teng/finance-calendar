@@ -770,6 +770,8 @@ impl std::error::Error for ExitError {}
 pub fn prepare_exit_for_update(app: &AppHandle, ui_built: bool) -> Result<ExitReport, ExitError> {
     // 先設旗標再做任何事（見 [`EXITING_FOR_UPDATE`]）；主執行緒呼叫時回 Err、不設旗標、不做事。
     enter_exiting_state(MAIN_THREAD.get().copied(), thread::current().id())?;
+    // 休市表同步只要求停止、不必等，所以不佔收尾步驟。
+    crate::holiday_sync::request_stop_app(app);
     let steps = Arc::new(AppExitSteps { app: app.clone() });
     let report = run_exit_for_update(&steps, ui_built, ExitBudget::default());
     if !report.within_budget() {
@@ -1800,14 +1802,16 @@ mod tests {
     }
 
     /// 正式啟動點都要先過閘門（這些函式需要 `AppHandle`，改以原始碼斷言；時序行為由上面的測試涵蓋）：
-    /// 兩個 `spawn_for_app` 在開頭取許可、取不到就返回；`build_ui` 開頭先看旗標；步驟 3／4 都經 `stop_after_start`。
+    /// 各個 `spawn_for_app` 在開頭取許可、取不到就返回；`build_ui` 開頭先看旗標；步驟 3／4 都經 `stop_after_start`。
     #[test]
     fn production_start_points_go_through_the_gate() {
         let coordinator = include_str!("../wallpaper_coordinator.rs");
         let scheduler = include_str!("../fetch/scheduler.rs");
+        let holiday_sync = include_str!("../holiday_sync.rs");
         let main = include_str!("../main.rs");
         for (src, signature) in [
             (coordinator, "pub fn spawn_for_app(app: &AppHandle) {"),
+            (holiday_sync, "pub fn spawn_for_app(app: &AppHandle) {"),
             (scheduler, "pub fn spawn_for_app(app: &AppHandle) {"),
         ] {
             let head = head_of(src, signature, 8);

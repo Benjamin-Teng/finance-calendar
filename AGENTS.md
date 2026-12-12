@@ -19,14 +19,26 @@
 - **小工具**：時鐘、總經日曆、台股固定事件、台股動態事件、行情條，加五個保留擴充插槽 `custom1`–`custom5`（`custom1` 已是休市行事曆，
   見下條）；每個一個獨立頂層視窗，可在設定視窗各自開關。架構見下節「桌面小工具宿主」。
 - **休市行事曆＝`custom1`**（change `holiday-calendar-widget`，預設關閉）：六個市場的年度休市表畫成月檢視或年檢視，可逐一開關市場。
-  顯示模組 `host/ui/widgets/custom1.js`，純邏輯在 `host/ui/holiday-calendar.mjs`；休市表讀內建 `wallpaper-config.default.json`
-  （與時鐘同源，不讀使用者檔案、不吃抓取快照）。偏好（檢視、市場）存該小工具 WebView2 資料夾的 `localStorage`，鍵 `fc-holiday-calendar`，
+  顯示模組 `host/ui/widgets/custom1.js`，純邏輯在 `host/ui/holiday-calendar.mjs`；休市表是目前採用的那一份
+  （見下條；與時鐘同源，不讀使用者檔案、不吃抓取快照），同步到新版時重新載入，期間、檢視與市場不變。
+  偏好（檢視、市場）存該小工具 WebView2 資料夾的 `localStorage`，鍵 `fc-holiday-calendar`，
   不進 `settings.json`；顯示期間不存，每次開啟回到今天。名稱「休市行事曆」、通道與縮放框沿用擴充插槽（`widgets.rs` 的 `custom_spec`），
   預設格與開關不變。休市表沒涵蓋的日期不標示，並在底部提示涵蓋範圍。`custom2`–`custom5` 仍是空白插槽，驗收腳本以 `custom2` 代表空白插槽。
+- **休市表同步**（change `holiday-sync`）：`docs/holidays.json` 由 GitHub Pages 發布，宿主每個台北月份自動檢查一次，設定視窗另有
+  「同步休市表」。目前採用的表＝通過驗證的同步檔與內建表中 `revision` 較大者，相同時用內建。
+  - **模組**：`host/src/holiday_sync.rs`（驗證、同步執行緒 `fc-holiday-sync`、指令）；頁面一律經
+    `host/ui/wallpapers/lib/default-config.mjs` 取得，桌布用 `loadDefaultConfig`，常駐頁面用 `followDefaultConfig`。宿主沒有回覆時用內建，
+    最多等 2 秒。設定視窗的文字在 `host/ui/settings-holiday-sync.mjs`。
+  - **檔案**：`%LOCALAPPDATA%\tw.fintools.fc-host\` 的 `holidays.json`（同步檔）與 `holiday-sync-state.json`（檢查紀錄），只有同步執行緒寫。
+  - **事件**：`holiday-sync` 廣播完整狀態，與 `get_holiday_sync` 相同。頁面以 `revision` 變大判斷要不要重新載入，不看 `outcome`
+    （只改出處說明時 `outcome` 是 `up_to_date`，`revision` 仍會增加）。
+  - **不變式**：下載內容有任何一項不符就整份不採用；採用順序是寫同步檔、更新記憶體、發事件、喚醒桌布重畫；停止要求之後不寫檔、不發事件；
+    `data_fetch` 為 `off` 或隔離環境時自動與手動都不連網；改了預設設定檔的休市表或出處，就要執行
+    `node host/tools/publish-holidays.mjs`（`publish-holidays.test.mjs` 會擋）；`docs/holidays.json` 的網址寫死在已安裝的程式裡，檔案不搬移。
 - **時鐘＝六個交易所的當地時間**（change `clock-six-exchanges`）：左右兩欄各三格（左 JP／KR／TW、右 HK／UK／US；change `clock-two-column-layout`），每格是縮小的大時鐘：簡寫在時間左上角、當地時間
   （24 小時制）與日期（`YY-MM-DD`）；現貨正規盤（含開收盤集合競價）進行中那一格亮起、時間為白色，其餘灰色（午休、盤前盤後、期貨夜盤、
-  週末、休市日、半日市收盤後）。計算在 `host/ui/exchange-clock.mjs`，沿用動態桌布的 `marketState` 與內建
-  `wallpaper-config.default.json`（只讀內建預設，不讀使用者的 `wallpaper-config.json`）；休市表沒涵蓋的日子只看週末與時段。
+  週末、休市日、半日市收盤後）。計算在 `host/ui/exchange-clock.mjs`，沿用動態桌布的 `marketState`；交易時段讀內建
+  `wallpaper-config.default.json`，休市表是目前採用的那一份（見上條），不讀使用者的 `wallpaper-config.json`；休市表沒涵蓋的日子只看週末與時段。
   版面要放得進時鐘最小框，改 CSS 後跑 `node host/tests/compare/measure-clock-natural-width.mjs`；顯示文字的基準檔是
   `host/tests/compare/golden/clock.txt`（開收盤顏色由 `host/tests/exchange-clock.test.mjs` 驗）。
 - **台股固定事件遇休市順延**：台指期結算、財報截止、月營收截止遇非交易日（週末或 `holidays`）改顯示下一個交易日並加
@@ -84,7 +96,7 @@
   決定訂閱者的 `tauri::ipc::Channel` 推送，不用 Tauri 事件——`emit_filter`／`emit_to` 只比對
   監聽者自報的 target，裸 `event.listen` 全收、繞得過過濾（memory：
   `tauri-event-target-any-bypasses-filter.md`）。事件廣播只用於非敏感的 UI 狀態：`settings`、`pause`、`edit-mode`、
-  `widget-font`（見下「字級指令與事件」）、`fetch-activity`（見下「抓取活動狀態與手動更新」）等；新增事件名要加進
+  `widget-font`（見下「字級指令與事件」）、`fetch-activity`（見下「抓取活動狀態與手動更新」）、`holiday-sync`（見上「休市表同步」）等；新增事件名要加進
   `self_test_ipc.rs` 與 `host/ui/test-ipc.html` 的 `BARE_PROBE_EVENTS`（`--features self-test-ipc` 的事件覆蓋守門測試會擋）。
 - **資料流**：宿主內建抓取（`host/src/fetch/`，change `data-layer-rust`）把輸出寫到
   `<data_dir>/tw_events.json`，格式與 Python 版相同；`host/src/data.rs` 的 `JsonFileSource` 每 30

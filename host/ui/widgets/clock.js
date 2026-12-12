@@ -4,13 +4,14 @@
 // 左三右三共六格，每格三項：地區簡寫（時間左上角）、當地時間（24 小時制）、當地日期（YY-MM-DD）；
 // 現貨開盤中的那一格亮起、時間為白色，其餘灰色。
 // 資料模型在 `../exchange-clock.mjs`（純函式，測試見 host/tests/exchange-clock.test.mjs）；交易時段與
-// 休市表讀內建的 wallpaper-config.default.json（與動態桌布同一份），讀到之前與讀取失敗時一律顯示為收盤。
+// 休市表讀頁面共用的預設設定（休市表是宿主目前採用的那一份，有更新時自動重新載入），讀到之前與讀取失敗時
+// 一律顯示為收盤。
 //
 // `report_content` 由 widget.html 的 ResizeObserver 統一處理（觀察 `mount()` 拿到的 `container`），本檔
 // 不需要自己呼叫。時鐘不吃 `tw-events` 快照，`ctx.snapshot`／`ctx.onData` 用不到。
 
 import { EXCHANGES, exchangeRows } from '../exchange-clock.mjs';
-import { loadDefaultConfig } from '../wallpapers/lib/default-config.mjs';
+import { followDefaultConfig } from '../wallpapers/lib/default-config.mjs';
 
 /**
  * @param {HTMLElement} container widget.html 建立的內容容器（已掛在 `#widget-root` 底下）。
@@ -47,7 +48,6 @@ export function mount(container, ctx) {
   });
 
   let config = null;
-  let disposed = false;
 
   function tick() {
     const rows = exchangeRows(config, Date.now());
@@ -63,9 +63,8 @@ export function mount(container, ctx) {
   tick();
   const timer = setInterval(tick, 1000);
 
-  loadDefaultConfig().then(
+  const follow = followDefaultConfig(
     (loaded) => {
-      if (disposed) return;
       config = loaded;
       tick();
     },
@@ -81,7 +80,7 @@ export function mount(container, ctx) {
   document.addEventListener('visibilitychange', onVisible);
 
   return () => {
-    disposed = true;
+    follow.stop();
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisible);
   };

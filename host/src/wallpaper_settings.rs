@@ -326,7 +326,7 @@ pub fn status_view(
 /// [`get_wallpaper_config`] 的回應。
 #[derive(Debug, Clone, Serialize)]
 pub struct WallpaperConfigView {
-    /// 主題設定檔路徑（提示「請更新明年的休市表」時附上）。
+    /// 主題設定檔路徑。
     pub path: String,
     /// Rust 頂層合併後的設定（沒有 `wallpaper` 通道時 `None`；頁面改用內建預設）。
     pub config: Option<Value>,

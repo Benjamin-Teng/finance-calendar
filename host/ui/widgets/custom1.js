@@ -4,8 +4,8 @@
 // 或年檢視，可逐一開關市場。資料模型在 `../holiday-calendar.mjs`（純函式，測試見
 // host/tests/holiday-calendar.test.mjs），本檔只把結果畫成 DOM 並接按鈕事件。
 //
-// - 休市表讀內建的 wallpaper-config.default.json（與時鐘同源，只讀內建預設）；讀到之前日期格照常顯示、
-//   不標示，讀取失敗時另顯示「休市表讀取失敗」。
+// - 休市表是宿主目前採用的那一份（與時鐘同源，不讀使用者的 wallpaper-config.json）；讀到之前日期格照常顯示、
+//   不標示，讀取失敗時另顯示「休市表讀取失敗」。有更新時重新載入，期間、檢視與市場不變。
 // - 不吃快照：custom1 雖然仍訂閱同名通道，`ctx.snapshot`／`ctx.onData` 用不到。
 // - 版面：頂列（標題＋期間）與按鈕列固定，市場開關鈕、日期格、清單、年格與底部提示都在 `.scroll-area`
 //   內原生捲動。頂列沿用 `.panel > header > .ttl`，編輯版面時標題讓位給右上角字級鈕的既有規則直接適用。
@@ -25,7 +25,7 @@ import {
   normalizePrefs,
   serializePrefs,
 } from '../holiday-calendar.mjs';
-import { loadDefaultConfig } from '../wallpapers/lib/default-config.mjs';
+import { followDefaultConfig } from '../wallpapers/lib/default-config.mjs';
 
 export const PREFS_KEY = 'fc-holiday-calendar';
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
@@ -135,7 +135,6 @@ export function mount(container, ctx) {
   let period = todayPeriod(prefs.view, today);
   let config = null;
   let configState = 'loading'; // 'loading'｜'ok'｜'failed'
-  let disposed = false;
 
   function savePrefs() {
     writePrefs(prefs);
@@ -296,15 +295,13 @@ export function mount(container, ctx) {
 
   render();
 
-  loadDefaultConfig().then(
+  const follow = followDefaultConfig(
     (loaded) => {
-      if (disposed) return;
       config = loaded;
       configState = 'ok';
       render();
     },
     (e) => {
-      if (disposed) return;
       console.warn('[holiday-calendar] 休市表讀取失敗：', e?.message || e);
       configState = 'failed';
       render();
@@ -326,7 +323,7 @@ export function mount(container, ctx) {
   document.addEventListener('visibilitychange', onVisible);
 
   return () => {
-    disposed = true;
+    follow.stop();
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisible);
   };

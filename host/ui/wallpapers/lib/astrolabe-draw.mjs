@@ -15,13 +15,11 @@
 
 import { FONT_REQUIREMENTS, mulberry32, textBox, tzParts } from './core.mjs';
 import { FUTURE_HOURS, PAST_HOURS, clipToWindow, computeAstrolabe } from './astrolabe-sessions.mjs';
+import { loadDefaultConfig } from './default-config.mjs';
 
 /** 星盤實際用到的字型（`runWallpaper({ fonts })`）：Cinzel 600（時刻環數字）／700（現在時刻）、Noto Sans TC 500／600。 */
 export const ASTROLABE_FONT_IDS = ['cinzel-600', 'cinzel-700', 'notosans-500', 'notosans-600'];
 export const ASTROLABE_FONTS = FONT_REQUIREMENTS.filter((r) => ASTROLABE_FONT_IDS.includes(r.id));
-
-/** 內建預設設定檔（與 4.1 編進宿主的是同一份）。 */
-export const DEFAULT_CONFIG_URL = new URL('../config/wallpaper-config.default.json', import.meta.url).href;
 
 const CJK = '"Noto Sans TC", sans-serif';
 const LATIN = '"Cinzel", serif';
@@ -35,20 +33,6 @@ const STYLE = {
   night: { w: 0.34, off: -0.24, a: 0.55, dash: [0.55, 0.45] },
 };
 const DIM = 0.3;
-
-/** 讀內建預設設定檔；讀不到就拋錯（整張失敗、宿主保留舊圖），不會悄悄畫成空盤。 */
-export async function loadDefaultConfig(url = DEFAULT_CONFIG_URL) {
-  let res;
-  try {
-    res = await fetch(url, { cache: 'no-store' });
-  } catch (e) {
-    throw new Error(`內建預設設定讀取失敗：${url}（${e?.message || e}）`);
-  }
-  if (!res.ok) {
-    throw new Error(`內建預設設定讀取失敗：HTTP ${res.status} ${url}`);
-  }
-  return res.json();
-}
 
 /**
  * 畫一張星盤。`env` 是 runWallpaper 傳入的環境；回傳資料模型（測試與摘要用）。

@@ -83,6 +83,11 @@ jobs:
         run: |
           node --version
           node --test tests/landing/*.test.mjs
+      # 發布檔 docs/holidays.json 會編進執行檔，也供已安裝的程式下載；改過預設設定檔的休市表卻沒執行
+      # host/tools/publish-holidays.mjs 就發版，內建版次會與內容不符，所以在這裡擋下。
+      - name: 核對休市表發布檔與預設設定檔一致
+        shell: bash
+        run: node --test host/tests/publish-holidays.test.mjs
 
   # ------------------------------------------------------------------------------------------------
   # 建置：windows-latest 上建 x64，並以 --target aarch64-pc-windows-msvc 交叉編譯 ARM64（D6 主路徑）。

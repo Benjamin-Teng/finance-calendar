@@ -103,12 +103,12 @@ export const REFRESH_DISABLED_NOTE = '抓取未啟用，無法立即更新';
 const STATUS_KINDS = ['active', 'off_by_setting', 'off_isolated'];
 
 /**
- * 抓取是否啟用（決定按鈕能不能按）。抓取狀態認得時以它的 `kind` 為準：它與 `request_fetch_now` 用同一個
+ * 抓取是否啟用（決定按鈕能不能按；「同步休市表」也用它，`activity` 換成休市表同步狀態）。抓取狀態認得時以它的 `kind` 為準：它與 `request_fetch_now` 用同一個
  * 閘門、依當下設定現算，也正是「未抓取」原因文字的來源，按鈕與原因因此一致；活動狀態的 `enabled`
  * 要等排程下一次醒來才更新（最多約 60 秒）。抓取狀態查不到時才看活動狀態；兩者都未知就讓使用者按，
  * 由宿主的回覆決定（停用時回 `disabled`，頁面顯示說明）。
  */
-function fetchEnabled(status, activity) {
+export function fetchEnabled(status, activity) {
   if (status && STATUS_KINDS.includes(status.kind)) {
     return status.kind === 'active';
   }

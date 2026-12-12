@@ -183,6 +183,8 @@ pub enum Wake {
     Timer,
     /// 資料通道有更新（`tw-events` 或 `wallpaper`）。
     DataChanged,
+    /// 採用了新的休市表（`holiday_sync`）。
+    HolidaysChanged,
     /// 設定變更（`update_settings`）。
     SettingsChanged,
     /// 顯示組態變更（解析度、拔接螢幕、工作區）。
@@ -1207,6 +1209,15 @@ impl<P: CoordinatorPorts> Coordinator<P> {
                     inputs.theme.as_str()
                 ));
             }
+        }
+
+        //    休市表同理：時點沒變，圖要重畫。
+        if has(Wake::HolidaysChanged) && inputs.theme != WallpaperTheme::None {
+            self.scheduler.clear_records();
+            self.info(format!(
+                "採用了新的休市表：清除時點紀錄，目前的主題 {} 重畫",
+                inputs.theme.as_str()
+            ));
         }
 
         // 7. 還原重試：時刻已到，或設定路徑剛恢復（COM 忙碌解除、explorer 重新啟動）。設定路徑恢復
