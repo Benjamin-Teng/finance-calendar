@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
 <title>財經日曆桌布 — 桌面上的財經儀表板</title>
-<meta name="description" content="常駐系統匣的桌面財經儀表板：時鐘、總經日曆、台股事件（前百大財報公布日與法說會、股東會、上市櫃處置股）、行情條五個可拖曳、可開關的小工具，另有五套動態桌布主題。資料由程式內建抓取、自動更新，免系統管理員權限安裝，支援 Windows x64／ARM64。">
+<meta name="description" content="常駐系統匣的桌面財經儀表板：六個交易所的時鐘、總經日曆、台股事件（前百大財報、法說會與月營收，股東會、上市櫃處置股）、行情條、六市場休市行事曆，都是可拖曳、可開關的小工具，另有五套動態桌布主題。資料由程式內建抓取、自動更新，免系統管理員權限安裝，支援 Windows x64／ARM64。">
 
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
@@ -13,7 +13,7 @@
 
 <meta property="og:type" content="website">
 <meta property="og:title" content="財經日曆桌布 — 桌面上的財經儀表板">
-<meta property="og:description" content="總經日曆＋台股事件＋行情條，五個可拖曳的桌面小工具與動態桌布。內建資料抓取、自動更新，Windows x64／ARM64。">
+<meta property="og:description" content="總經日曆、台股事件、行情條、休市行事曆，可拖曳的桌面小工具與動態桌布。內建資料抓取、自動更新，Windows x64／ARM64。">
 <meta property="og:url" content="https://benjamin-teng.github.io/finance-calendar/">
 <meta property="og:image" content="https://benjamin-teng.github.io/finance-calendar/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -146,7 +146,11 @@ if ('IntersectionObserver' in window) {
   .section-head p b{color:var(--text)}
   .section-head .fine{font-size:.88rem;color:var(--faint)}
 
-  /* ── 五套動態桌布（左右交錯） ─────────────────────────── */
+  /* ── 桌面小工具總覽圖 ─────────────────────────────────── */
+  .overview{margin:var(--sp-7) 0 0;border-radius:var(--r-l);overflow:hidden;border:1px solid var(--line-strong);background:#08111e;box-shadow:var(--sh-high)}
+  .overview img{display:block;width:100%;height:auto}
+
+  /* ── 圖文列：小工具、五套動態桌布（左右交錯） ─────────── */
   .themes-list{margin-top:var(--sp-8);display:grid;gap:clamp(64px,9vw,120px)}
   .theme{display:grid;gap:var(--sp-5);align-items:center}
   .theme-shot{margin:0;border-radius:var(--r-l);overflow:hidden;border:1px solid var(--line-strong);background:var(--theme-bg,#05070b);
@@ -259,7 +263,7 @@ if ('IntersectionObserver' in window) {
       <p class="ver seq" style="--i:2"><span class="nw">目前版本 <b id="ver">v0.0</b></span> · <span class="nw">Windows 10/11（x64 / ARM64）</span></p>
     </div>
     <div class="hero-body">
-      <p class="lead seq" style="--i:3">時鐘、總經日曆、台股事件、行情條，拆成可各自擺放的桌面小工具，常駐系統匣。資料由程式內建抓取，不必另裝 Python，新版本自動更新。</p>
+      <p class="lead seq" style="--i:3">六個交易所的時鐘、總經日曆、台股事件、行情條、休市行事曆，拆成可各自擺放的桌面小工具，常駐系統匣。資料由程式內建抓取，不必另裝 Python，新版本自動更新。</p>
       <div class="cta seq" style="--i:4">
         <a class="btn btn-primary" id="dl-main" href="https://github.com/Benjamin-Teng/finance-calendar/releases/latest/download/finance-calendar-setup.exe">⬇ 下載最新版（<span id="dl-arch">x64</span>）</a>
         <a class="btn btn-ghost" href="https://github.com/Benjamin-Teng/finance-calendar">GitHub 原始碼</a>
@@ -276,6 +280,58 @@ if ('IntersectionObserver' in window) {
 
 <main>
 
+  <section class="section" id="widgets" aria-labelledby="widgets-h">
+    <div class="section-head">
+      <h2 id="widgets-h">桌面小工具</h2>
+      <p>每個小工具都是獨立的視窗，貼在桌面上、不蓋住你正在用的程式。從系統匣選「編輯版面」就能拖曳、調整大小，字級也能一個一個調。</p>
+      <p class="fine">示意圖：以 2026 年 12 月的公開資料繪製，實際畫面依你的版面與當天資料而定，數字不供投資參考。</p>
+    </div>
+
+    <figure class="overview">
+      <img src="widgets/desktop-1600.webp" srcset="widgets/desktop-800.webp 800w, widgets/desktop-1600.webp 1600w"
+        sizes="(min-width: 1260px) 1180px, 94vw" width="1600" height="1000" decoding="async"
+        alt="六個小工具擺在脊線桌布上的示意圖：左邊是六個交易所的時鐘與總經日曆，中間是台股固定事件與休市行事曆，右邊是台股動態事件，底部是行情條">
+    </figure>
+
+    <div class="themes-list">
+
+      <article class="theme" id="widget-dynamic" style="--theme-ink:#46c98a;--theme-bg:#08111e">
+        <figure class="theme-shot">
+          <img src="widgets/dynamic-1200.webp" srcset="widgets/dynamic-600.webp 600w, widgets/dynamic-1200.webp 1200w"
+            sizes="(min-width: 1260px) 690px, (min-width: 860px) 56vw, 94vw" width="1200" height="800" loading="lazy" decoding="async"
+            alt="台股動態事件小工具：依日期列出近兩週的法說會與股東會，每列有日期、類型標籤、股票代號與名稱">
+        </figure>
+        <div class="theme-text">
+          <h3>台股動態事件</h3>
+          <p class="pitch">接下來誰要開法說會、誰公布了營收、哪些股票在處置，一張清單看完。</p>
+          <ul class="points">
+            <li>上市市值前百大的財報公布日、法說會與月營收（含月增率、年增率）。</li>
+            <li>全部上市公司的股東會與除權息，上市櫃的處置股。</li>
+            <li>六種事件自己勾選，上下拖曳就能調整順序；除權息預設不顯示。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="theme" id="widget-holidays" style="--theme-ink:#e0aa54;--theme-bg:#08111e">
+        <figure class="theme-shot">
+          <img src="widgets/holidays-1200.webp" srcset="widgets/holidays-600.webp 600w, widgets/holidays-1200.webp 1200w"
+            sizes="(min-width: 1260px) 690px, (min-width: 860px) 56vw, 94vw" width="1200" height="800" loading="lazy" decoding="async"
+            alt="休市行事曆小工具：2026 年 12 月的月曆，以顏色標出六個市場的休市日與半日市，下方逐日列出市場與假日名稱">
+        </figure>
+        <div class="theme-text">
+          <h3>休市行事曆</h3>
+          <p class="pitch">東京、首爾、台北、香港、倫敦、紐約，哪天休市、哪天只開半天，看一張月曆就知道。</p>
+          <ul class="points">
+            <li>可切換月檢視與年檢視，只留下你關心的市場。</li>
+            <li>休市表每個月自動檢查更新，也可以在設定視窗按「同步休市表」馬上檢查，不必等新版程式。</li>
+            <li>預設關閉，在設定視窗勾選就會出現。</li>
+          </ul>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
   <section class="section" id="themes" aria-labelledby="themes-h">
     <div class="section-head">
       <h2 id="themes-h">五套動態桌布</h2>
@@ -288,7 +344,7 @@ if ('IntersectionObserver' in window) {
       <article class="theme" id="theme-ridgeline" style="--theme-ink:#e0aa54;--theme-bg:#08111e">
         <figure class="theme-shot">
           <img src="themes/ridgeline-1600.webp" srcset="themes/ridgeline-800.webp 800w, themes/ridgeline-1600.webp 1600w"
-            sizes="(min-width: 1260px) 690px, (min-width: 860px) 56vw, 100vw" width="1600" height="1000" loading="eager" decoding="async"
+            sizes="(min-width: 1260px) 690px, (min-width: 860px) 56vw, 100vw" width="1600" height="1000" loading="lazy" decoding="async"
             alt="脊線桌布局部：深藍底上層層疊疊的灰藍山脊，最前面一條金線是加權指數最後一個完整交易日的盤中走勢，下方標示交易日">
         </figure>
         <div class="theme-text">
@@ -389,7 +445,7 @@ if ('IntersectionObserver' in window) {
             <li>依本機時區顯示、夏令時間自動換算；休市日整條環變暗並寫出假日名。</li>
           </ul>
           <dl class="meta">
-            <div><dt>資料</dt><dd>內建的六市場時段表與年度休市表（可在主題設定檔修改）</dd></div>
+            <div><dt>資料</dt><dd>六市場時段表與年度休市表（休市表每月自動檢查更新，兩者都可在主題設定檔修改）</dd></div>
             <div><dt>更新</dt><dd>每 15 分鐘</dd></div>
           </dl>
         </div>
@@ -404,46 +460,42 @@ if ('IntersectionObserver' in window) {
     </div>
     <ul class="features">
       <li class="feature" style="--i:0">
-        <h3>五個獨立小工具</h3>
-        <p>時鐘・總經日曆・台股固定事件・台股動態事件・行情條，各自一個視窗、<b>可各自開關、拖曳擺放</b>；清單直接用滑鼠滾輪捲動。</p>
+        <h3>六個交易所的時鐘</h3>
+        <p>東京、首爾、台北、香港、倫敦、紐約的當地時間與日期，<b>開盤中的市場會亮起</b>；午休、休市日與半日市都算在內。</p>
       </li>
       <li class="feature" style="--i:1">
-        <h3>48 格線版面</h3>
-        <p>每個螢幕的工作區切成 48×48 格線記錄位置與大小。編輯版面時可拖曳移動、調整大小，放開對齊格線，<b>重疊就彈回</b>。</p>
-      </li>
-      <li class="feature" style="--i:2">
-        <h3>多螢幕與 DPI</h3>
-        <p>版面依各螢幕工作區記錄，小工具可放在任一台螢幕，不同縮放比例（DPI）的螢幕之間定位正確。</p>
-      </li>
-      <li class="feature" style="--i:3">
         <h3>總經日曆</h3>
         <p>Forex Factory 美國・歐元區・日本中高重要性事件，含預測/前值，<b>跟隨系統時區</b>顯示。</p>
       </li>
-      <li class="feature" style="--i:4">
-        <h3>台股事件</h3>
-        <p><b>市值前百大</b>財報公布日與法說會、上市公司股東會預告＋上市櫃全部處置股（當日制、遇休市順延）；另列台指期結算、財報與月營收截止等固定事件，遇休市順延並標示原日期。</p>
+      <li class="feature" style="--i:2">
+        <h3>台股固定事件</h3>
+        <p>台指期結算、那指／道瓊季度結算、財報與月營收截止日。台股的日子<b>遇休市順延</b>到下一個交易日，並標示原日期。</p>
       </li>
-      <li class="feature" style="--i:5">
+      <li class="feature" style="--i:3">
         <h3>行情條</h3>
         <p>13 檔跑馬燈：加權・台積電・道瓊・費半・SOFR…，<span class="up">紅漲</span><span class="dn">綠跌</span>。</p>
       </li>
+      <li class="feature" style="--i:4">
+        <h3>48 格線版面</h3>
+        <p>每個螢幕的工作區切成 48×48 格線記錄位置與大小。編輯版面時可拖曳移動、調整大小，放開對齊格線，<b>重疊就彈回</b>。</p>
+      </li>
+      <li class="feature" style="--i:5">
+        <h3>多螢幕與 DPI</h3>
+        <p>版面依各螢幕工作區記錄，小工具可放在任一台螢幕，不同縮放比例（DPI）的螢幕之間定位正確。</p>
+      </li>
       <li class="feature" style="--i:6">
-        <h3>動態桌布</h3>
-        <p>五套主題（脊線・撕日曆・星盤・等高線・天際線）定時重畫（脊線、等高線、天際線依加權指數資料，撕日曆依休市日、融資與財報事件），每台螢幕依原生解析度設成 Windows 桌布。預設「不接管」；改回「不接管」或從系統匣結束時<b>還原原桌布</b>（Windows 焦點需自行切回）。</p>
+        <h3>資料內建抓取</h3>
+        <p><b>不需 Python、不需排程</b>。台北時間每日 00・06・12・15・18 點抓取，程式啟動或睡眠恢復時錯過就補抓，也可以在設定視窗按「立即更新資料」；單一來源失敗沿用上一份資料。</p>
       </li>
       <li class="feature" style="--i:7">
-        <h3>資料內建抓取</h3>
-        <p><b>不需 Python、不需排程</b>。台北時間每日 00・06・12・15・18 點抓取，程式啟動或睡眠恢復時錯過就補抓；單一來源失敗沿用上一份資料。</p>
+        <h3>自動更新</h3>
+        <p>每 6 小時檢查新版，背景下載並驗證簽章後於系統匣通知，圖示會多一個橘點；點選單即可立即更新，登入後 10 分鐘內就備妥的新版會自動安裝。想馬上確認，按系統匣的「檢查更新」。</p>
       </li>
       <li class="feature" style="--i:8">
-        <h3>自動更新</h3>
-        <p>每 6 小時檢查新版，背景下載並驗證簽章後於系統匣通知；點選單即可立即更新；登入後 10 分鐘內就備妥的新版會自動安裝。</p>
-      </li>
-      <li class="feature" style="--i:9">
         <h3>不掛進 explorer</h3>
         <p>小工具是獨立的置底視窗，<b>不嵌入 explorer 的視窗樹</b>；explorer 重啟後自動重新置底。全螢幕、鎖定時暫停動畫。</p>
       </li>
-      <li class="feature" style="--i:10">
+      <li class="feature" style="--i:9">
         <h3>深色半透明外觀</h3>
         <p>深色半透明純色背景與圓角，透明度與主題色可在設定視窗調整。</p>
       </li>
