@@ -1,7 +1,8 @@
 // host/tests/dynamic-types.test.mjs
 //
 // change dynamic-event-types-and-revenue task 3.1（design.md D7；spec finance-widgets「財經小工具顯示規則」）：
-// 台股動態事件只顯示設定 `dynamic_types` 勾選的類型，節的順序固定，全部取消時顯示提示。
+// 台股動態事件只顯示設定 `dynamic_types` 勾選的類型，全部取消時顯示提示。節的順序由
+// dynamic-order.test.mjs 驗。
 //
 // 執行：node --test host/tests/dynamic-types.test.mjs
 
@@ -26,17 +27,11 @@ const NONE_SELECTED = '尚未選擇事件類型 —— 可在設定視窗「內�
 /** 各列的類型（測試資料把公司名稱設成類型鍵）。 */
 const shown = (w) => w.rows().map((row) => row.find((text) => /^\d /.test(text)).slice(2));
 
-test('全部勾選：預告清單（同日依財報、除權息、法說會、股東會）→ 處置股 → 月營收', (t) => {
-  const w = mountDynamic(t, { today: TODAY, data: DATA, dynamicTypes: ALL });
-  assert.deepEqual(shown(w), ['earnings', 'dividend', 'conference', 'meeting', 'punish', 'revenue']);
-  assert.deepEqual(w.heads(), ['財報・除權息・法說會・股東會｜近兩週', '處置股｜今日', '月營收｜11月']);
-});
-
 test('取消勾選的類型不顯示', (t) => {
   const w = mountDynamic(t, { today: TODAY, data: DATA, dynamicTypes: ALL });
   w.applySettings({ ...ALL, punish: false, conference: false });
-  assert.deepEqual(shown(w), ['earnings', 'dividend', 'meeting', 'revenue']);
-  assert.deepEqual(w.heads(), ['財報・除權息・股東會｜近兩週', '月營收｜11月']);
+  assert.deepEqual(shown(w), ['earnings', 'meeting', 'dividend', 'revenue']);
+  assert.deepEqual(w.heads(), ['財報・股東會・除權息｜近兩週', '月營收｜11月']);
 
   for (const key of Object.keys(ALL)) {
     w.applySettings(types(key));

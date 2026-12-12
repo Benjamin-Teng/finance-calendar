@@ -2,8 +2,8 @@
 //! 「開機自動啟動」；specs/widget-host-windows「編輯版面」「多螢幕與 DPI 定位」「預設版面」）。
 //!
 //! 本檔提供：
-//! - [`Settings`]：`version`、外觀模式、透明度、主題色、台股動態事件類型 [`DynamicTypes`]、資料目錄、十個小工具的
-//!   開關／[`WidgetPlacement`]（所屬顯示器＋48×48 格線座標）、[`PauseRules`]、版面鎖定、
+//! - [`Settings`]：`version`、外觀模式、透明度、主題色、台股動態事件類型 [`DynamicTypes`] 與順序、資料目錄、
+//!   十個小工具的開關／[`WidgetPlacement`]（所屬顯示器＋48×48 格線座標）、[`PauseRules`]、版面鎖定、
 //!   自動啟動、桌布主題 [`WallpaperTheme`]（dynamic-wallpaper task 4.1；預設不接管，舊檔缺此
 //!   欄位讀成不接管、不重寫；值不認得時只有這個欄位退回不接管並記警告）。
 //! - [`Settings::default`]：全新安裝（無設定檔）時的預設值；預設格座標見
@@ -324,14 +324,17 @@ const WALLPAPER_THEME_KEY: &str = "wallpaper_theme";
 /// [`Settings::dynamic_types`] 在設定檔中的鍵名。
 const DYNAMIC_TYPES_KEY: &str = "dynamic_types";
 
-/// [`DynamicTypes`] 各欄位在設定檔中的鍵名。
+/// [`Settings::dynamic_order`] 在設定檔中的鍵名。
+const DYNAMIC_ORDER_KEY: &str = "dynamic_order";
+
+/// [`DynamicTypes`] 各欄位在設定檔中的鍵名，依 [`Settings::dynamic_order`] 的預設順序排列。
 const DYNAMIC_TYPE_KEYS: [&str; 6] = [
     "earnings",
     "conference",
     "meeting",
     DIVIDEND_KEY,
-    "revenue",
     "punish",
+    "revenue",
 ];
 
 /// [`DynamicTypes::dividend`] 在設定檔中的鍵名。
@@ -370,6 +373,18 @@ pub fn normalize_font_scale(value: f64) -> f64 {
     (clamped * FONT_SCALE_STEPS_PER_UNIT).round() / FONT_SCALE_STEPS_PER_UNIT
 }
 
+/// 把台股動態事件的類型順序收斂成六個類型鍵的排列（dynamic-event-types-reorder design.md D1）：
+/// 不認得的鍵與重複的鍵（保留第一次出現的）丟棄，缺少的鍵依 [`DYNAMIC_TYPE_KEYS`] 的順序補在最後。
+fn normalize_dynamic_order(order: &[String]) -> Vec<String> {
+    let mut normalized: Vec<String> = Vec::with_capacity(DYNAMIC_TYPE_KEYS.len());
+    for key in order.iter().map(String::as_str).chain(DYNAMIC_TYPE_KEYS) {
+        if DYNAMIC_TYPE_KEYS.contains(&key) && !normalized.iter().any(|k| k == key) {
+            normalized.push(key.to_string());
+        }
+    }
+    normalized
+}
+
 /// 宿主設定（specs/widget-host-lifecycle「設定持久化」）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -382,6 +397,9 @@ pub struct Settings {
     pub accent_color: String,
     /// 台股動態事件要顯示的事件類型。
     pub dynamic_types: DynamicTypes,
+    /// 台股動態事件類型的顯示順序，恆為六個類型鍵的排列（[`normalize_dynamic_order`]）。和勾選分開存：
+    /// 勾選要能只改一項，排序則是整組取代。
+    pub dynamic_order: Vec<String>,
     pub data_dir: PathBuf,
     /// 十個小工具的開關、記錄位置與字級，鍵為 [`WIDGET_IDS`] 的 id。
     pub widgets: BTreeMap<String, WidgetConfig>,
@@ -410,6 +428,7 @@ impl Default for Settings {
             // finance-calendar.html CONFIG.accentColor（v6.2）。
             accent_color: "#e0aa54".to_string(),
             dynamic_types: DynamicTypes::default(),
+            dynamic_order: normalize_dynamic_order(&[]),
             data_dir: default_data_dir(),
             widgets: default_widgets(),
             pause_rules: PauseRules::default(),
@@ -601,7 +620,8 @@ fn load_read_only(path: &Path) -> Settings {
 /// [`sanitize_font_scales`] 處理，並把 v0.2.0 的頂層全域字級遷移成各小工具的字級
 /// （widget-font-scale-per-widget design.md D1）：遷移值要等 [`backfill_widgets`] 補齊小工具
 /// 之後才能套到「原檔沒有列出」的小工具上，所以分兩段。事件類型同樣在合併前經
-/// [`sanitize_dynamic_types`] 處理，並遷移舊版的「顯示除權息」。
+/// [`sanitize_dynamic_types`] 處理，並遷移舊版的「顯示除權息」；類型順序的錯型值經
+/// [`sanitize_dynamic_order`] 移除，合併後再以 [`normalize_dynamic_order`] 收斂。
 fn parse_with_defaults(bytes: &[u8]) -> Result<Settings, String> {
     let mut file_value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -620,6 +640,9 @@ fn parse_with_defaults(bytes: &[u8]) -> Result<Settings, String> {
     for warning in sanitize_dynamic_types(&mut file_value) {
         log::warn!("{warning}");
     }
+    for warning in sanitize_dynamic_order(&mut file_value) {
+        log::warn!("{warning}");
+    }
     let font_scales = sanitize_font_scales(&mut file_value);
     for warning in &font_scales.warnings {
         log::warn!("{warning}");
@@ -631,6 +654,7 @@ fn parse_with_defaults(bytes: &[u8]) -> Result<Settings, String> {
     apply_font_scale_migration(&mut settings, &font_scales);
     // 型別層的保險：sanitize 已處理原始 JSON，這裡再收斂一次，確保記憶體裡的值一定合法。
     normalize_widget_font_scales(&mut settings);
+    settings.dynamic_order = normalize_dynamic_order(&settings.dynamic_order);
     reset_out_of_range_grids(&mut settings);
     Ok(settings)
 }
@@ -770,6 +794,34 @@ fn sanitize_dynamic_types(file_value: &mut serde_json::Value) -> Vec<String> {
     warnings
 }
 
+/// 讀檔端的事件類型順序防護（dynamic-event-types-reorder design.md D1），回傳要記錄的警告：
+/// `dynamic_order` 不是陣列就整個移除，是陣列時逐一移除不是字串的元素；缺少的部分由之後的合併與
+/// [`normalize_dynamic_order`] 補上。必須在反序列化之前做，理由同 [`sanitize_dynamic_types`]。
+fn sanitize_dynamic_order(file_value: &mut serde_json::Value) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let Some(map) = file_value.as_object_mut() else {
+        return warnings;
+    };
+    match map.get_mut(DYNAMIC_ORDER_KEY) {
+        Some(serde_json::Value::Array(order)) => order.retain(|raw| {
+            if !raw.is_string() {
+                warnings.push(format!(
+                    "設定檔 {DYNAMIC_ORDER_KEY} 的元素 {raw} 不是字串，忽略"
+                ));
+            }
+            raw.is_string()
+        }),
+        Some(raw) => {
+            warnings.push(format!(
+                "設定檔的 {DYNAMIC_ORDER_KEY} 值 {raw} 不是陣列，本次以預設順序載入"
+            ));
+            map.remove(DYNAMIC_ORDER_KEY);
+        }
+        None => {}
+    }
+    warnings
+}
+
 /// [`sanitize_font_scales`] 的結果：給 [`apply_font_scale_migration`] 用的遷移資訊與要記錄的警告。
 #[derive(Debug, Default, PartialEq)]
 struct FontScaleMigration {
@@ -904,8 +956,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// 把 `base` 依 RFC 7396 JSON Merge Patch 語意遞迴合併 `patch`：兩邊都是物件時逐鍵合併
 /// （`patch` 裡值為 `null` 的鍵視為「刪除該鍵」，其餘鍵遞迴合併），其他情況（型別不同、非
-/// 物件）`patch` 的值直接整個取代 `base`（含陣列——本專案的設定裡沒有陣列欄位，但語意上與
-/// RFC 7396 對齊，不特別處理）。
+/// 物件）`patch` 的值直接整個取代 `base`（含陣列：[`Settings::dynamic_order`] 一律
+/// 整組取代）。
 fn merge_json(base: &mut serde_json::Value, patch: &serde_json::Value) {
     use serde_json::Value;
     match (base, patch) {
@@ -937,13 +989,15 @@ fn merge_json(base: &mut serde_json::Value, patch: &serde_json::Value) {
 ///
 /// 成功時額外呼叫 [`backfill_widgets`]：`patch` 若把 `widgets` 底下某個 id 整個刪成
 /// `null`（或合併後該 id 因故消失），須補回該 id 自己的預設值，維持 `Settings::widgets`
-/// 恆為十個小工具都有項目的不變量（與 [`load_or_default`] 對讀檔的保證一致）。
+/// 恆為十個小工具都有項目的不變量（與 [`load_or_default`] 對讀檔的保證一致）。事件類型順序同理：
+/// `patch` 的陣列整組取代後，以 [`normalize_dynamic_order`] 收斂成六個鍵的排列。
 pub fn merge_patch(current: &Settings, patch: &serde_json::Value) -> serde_json::Result<Settings> {
     let mut base = serde_json::to_value(current)?;
     merge_json(&mut base, patch);
     let mut merged: Settings = serde_json::from_value(base)?;
     backfill_widgets(&mut merged);
     normalize_widget_font_scales(&mut merged);
+    merged.dynamic_order = normalize_dynamic_order(&merged.dynamic_order);
     Ok(merged)
 }
 
@@ -2593,5 +2647,185 @@ mod tests {
         let merged = merge_user_patch(&current, &serde_json::json!({"show_dividend": false}))
             .expect("未知欄位應忽略");
         assert_eq!(merged, current);
+    }
+
+    // ── 台股動態事件類型的順序（dynamic-event-types-reorder design.md D1）──────────────────
+
+    const DEFAULT_ORDER: [&str; 6] = [
+        "earnings",
+        "conference",
+        "meeting",
+        "dividend",
+        "punish",
+        "revenue",
+    ];
+
+    /// 自訂版面的設定 JSON，`dynamic_order` 換成 `order`；給 `None` 就是檔案裡沒有那個鍵。
+    fn dynamic_order_value(order: Option<serde_json::Value>) -> serde_json::Value {
+        let mut value = serde_json::to_value(settings_with_custom_clock_layout()).unwrap();
+        value.as_object_mut().unwrap().remove(DYNAMIC_ORDER_KEY);
+        if let Some(order) = order {
+            value[DYNAMIC_ORDER_KEY] = order;
+        }
+        value
+    }
+
+    /// 載入 `value`，確認順序是 `expected`、其他設定都照檔案，且沒有備份或重寫原檔；再存檔一次，
+    /// 確認寫出的是六個鍵的完整順序。
+    fn assert_loads_dynamic_order(name: &str, value: &serde_json::Value, expected: [&str; 6]) {
+        let (path, raw, loaded) = load_value_for_startup(name, value);
+        let want = Settings {
+            dynamic_order: expected.map(str::to_string).to_vec(),
+            ..settings_with_custom_clock_layout()
+        };
+        assert_eq!(loaded, want, "{name}");
+        assert!(backups_of(&path).is_empty(), "{name}：不是損壞，不得備份");
+        assert_eq!(fs::read(&path).unwrap(), raw, "{name}：載入不得重寫");
+
+        save(&path, &loaded).expect("存檔失敗");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).expect("存檔應是合法 JSON");
+        assert_eq!(
+            saved[DYNAMIC_ORDER_KEY],
+            serde_json::json!(expected),
+            "{name}"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn dynamic_order_defaults_when_missing() {
+        assert_eq!(Settings::default().dynamic_order, DEFAULT_ORDER);
+        assert_loads_dynamic_order(
+            "dyn-order-missing.json",
+            &dynamic_order_value(None),
+            DEFAULT_ORDER,
+        );
+    }
+
+    #[test]
+    fn incomplete_dynamic_order_is_normalized() {
+        // 不認得的 ipo 與第二個 revenue 丟棄；缺少的依預設順序補在最後。
+        assert_loads_dynamic_order(
+            "dyn-order-incomplete.json",
+            &dynamic_order_value(Some(serde_json::json!([
+                "revenue", "ipo", "punish", "revenue"
+            ]))),
+            [
+                "revenue",
+                "punish",
+                "earnings",
+                "conference",
+                "meeting",
+                "dividend",
+            ],
+        );
+        assert_loads_dynamic_order(
+            "dyn-order-empty.json",
+            &dynamic_order_value(Some(serde_json::json!([]))),
+            DEFAULT_ORDER,
+        );
+        // 已經完整的自訂順序原樣保留。
+        let custom = [
+            "revenue",
+            "earnings",
+            "conference",
+            "punish",
+            "meeting",
+            "dividend",
+        ];
+        assert_loads_dynamic_order(
+            "dyn-order-complete.json",
+            &dynamic_order_value(Some(serde_json::json!(custom))),
+            custom,
+        );
+    }
+
+    #[test]
+    fn wrong_typed_dynamic_order_falls_back_without_backup() {
+        for (name, order) in [
+            ("dyn-order-string.json", serde_json::json!("revenue")),
+            ("dyn-order-object.json", serde_json::json!({"revenue": 1})),
+        ] {
+            let value = dynamic_order_value(Some(order));
+            assert_loads_dynamic_order(name, &value, DEFAULT_ORDER);
+            assert_eq!(sanitize_dynamic_order(&mut value.clone()).len(), 1);
+        }
+
+        // 只有錯型的元素被移除，合法元素的順序照檔案。
+        let mixed = dynamic_order_value(Some(serde_json::json!(["revenue", 3, "punish", null])));
+        assert_loads_dynamic_order(
+            "dyn-order-mixed.json",
+            &mixed,
+            [
+                "revenue",
+                "punish",
+                "earnings",
+                "conference",
+                "meeting",
+                "dividend",
+            ],
+        );
+        assert_eq!(sanitize_dynamic_order(&mut mixed.clone()).len(), 2);
+
+        let fine = dynamic_order_value(Some(serde_json::json!(["punish"])));
+        assert!(sanitize_dynamic_order(&mut fine.clone()).is_empty());
+    }
+
+    #[test]
+    fn patching_dynamic_order_replaces_it_and_keeps_types() {
+        let current = Settings {
+            dynamic_types: DynamicTypes {
+                conference: false,
+                dividend: true,
+                ..DynamicTypes::default()
+            },
+            ..settings_with_custom_clock_layout()
+        };
+        let patched = |order: serde_json::Value| {
+            merge_user_patch(&current, &serde_json::json!({ "dynamic_order": order }))
+        };
+        let with_order = |order: [&str; 6]| Settings {
+            dynamic_order: order.map(str::to_string).to_vec(),
+            ..current.clone()
+        };
+
+        let full = [
+            "revenue",
+            "dividend",
+            "punish",
+            "meeting",
+            "conference",
+            "earnings",
+        ];
+        let merged = patched(serde_json::json!(full)).expect("合法 patch 應成功");
+        assert_eq!(merged, with_order(full));
+
+        // 整組取代後同樣收斂成六個鍵的排列。
+        let merged = patched(serde_json::json!(["punish", "ipo", "punish"])).unwrap();
+        assert_eq!(
+            merged,
+            with_order([
+                "punish",
+                "earnings",
+                "conference",
+                "meeting",
+                "dividend",
+                "revenue",
+            ])
+        );
+
+        // 勾選的 patch 不動順序。
+        let reordered = with_order(full);
+        let merged = merge_user_patch(
+            &reordered,
+            &serde_json::json!({"dynamic_types": {"revenue": false}}),
+        )
+        .unwrap();
+        assert_eq!(merged.dynamic_order, full);
+
+        // 錯型的 patch 整筆拒收，和 `dynamic_types` 一致。
+        assert!(patched(serde_json::json!("revenue")).is_err());
+        assert!(patched(serde_json::json!(["revenue", 3])).is_err());
     }
 }

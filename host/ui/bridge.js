@@ -212,6 +212,7 @@ async function fetchFixtureSettings() {
       revenue: true,
       punish: true,
     },
+    dynamic_order: ['earnings', 'conference', 'meeting', 'dividend', 'punish', 'revenue'],
     opacity: 0.55,
     accent_color: '#e0aa54',
   };

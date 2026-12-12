@@ -148,7 +148,11 @@ async function main() {
     common: sandbox.__test.common,
     config: { maxHeight: 640 },
     snapshot,
-    settings: { dynamic_types: { earnings: true, punish: true }, data_dir: '/data' },
+    settings: {
+      dynamic_types: { earnings: true, punish: true },
+      dynamic_order: ['earnings', 'conference', 'meeting', 'dividend', 'punish', 'revenue'],
+      data_dir: '/data',
+    },
     onData: () => {},
     onSettings: () => {},
   };

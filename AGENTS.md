@@ -32,9 +32,12 @@
 - **台股固定事件遇休市順延**：台指期結算、財報截止、月營收截止遇非交易日（週末或 `holidays`）改顯示下一個交易日並加
   「原 M/D」徽章（台指期依期交所規則；財報與月營收是推定）；季結算（第三個週五，那指・道瓊）不依台灣休市日調整。休市日
   以 `holidays` 有的年度為準（年底前來源換成下一年度後會同時有今年與明年，見「資料來源細節」），沒有資料的年度只看週末。計算在 `host/ui/common.js` 的 `fixedOccurrences`。依據與查證來源見 `openspec/changes/archive/2026-10-10-fixed-events-holiday-shift/design.md`。
-- **台股動態事件的類型勾選與月營收節**（change `dynamic-event-types-and-revenue`）：設定 `dynamic_types`（六個布林鍵，除權息預設關閉，其餘開啟；
-  舊 `show_dividend` 只在載入時遷移）決定顯示哪些節，順序為預告清單、處置股、月營收。月營收讀 `tw_events.json` 的 `revenue`，過濾在
-  `host/ui/widgets/dynamic.js`：有首次抓到日的顯示 7 天，沒有的顯示到公布月份 17 日；月營收列固定兩行，不跟共用的收合斷點。
+- **台股動態事件的類型勾選、排序與月營收節**（change `dynamic-event-types-and-revenue`、`dynamic-event-types-reorder`）：設定 `dynamic_types`（六個布林鍵，除權息預設關閉，其餘開啟；
+  舊 `show_dividend` 只在載入時遷移）決定顯示哪些類型，`dynamic_order`（六個類型鍵的陣列，讀檔與 patch 後都正規化成
+  完整排列）決定節序：走訪已勾選的類型，相鄰的日期類（財報、法說會、股東會、除權息）合併成一節並依日期混排，處置股、月營收各自一節。
+  設定視窗的清單以拖曳把手或上下鍵排序（`host/ui/settings-type-order.mjs`，Pointer Events），每次移動送出整組 `dynamic_order`；拖曳中與
+  等待回覆時不以設定推播重排。月營收讀 `tw_events.json` 的 `revenue`，過濾在 `host/ui/widgets/dynamic.js`：有首次抓到日的顯示 7 天，
+  沒有的顯示到公布月份 17 日；月營收列固定兩行，不跟共用的收合斷點。
 - **版面**：每個顯示器的工作區切成 48×48 格線記錄位置與大小；從系統匣「編輯版面」拖曳移動、調整大小，放開對齊格線，
   重疊或小於最小格數就彈回（design.md D7）；編輯版面時各顯示器工作區會顯示 48×48 格線。字級（內容倍率）依小工具**寬高自適應**
   ×各小工具字級（編輯版面時小工具右上角 A−／A+，`widgets.<id>.font_scale`，50–300%、10% 間距；已達框大小上限時 A+ 停用）：

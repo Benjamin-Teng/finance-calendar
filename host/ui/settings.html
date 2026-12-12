@@ -271,16 +271,65 @@
         padding: 0;
         margin-bottom: 4px;
       }
-      .dynamic-types .type-options {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 2px 8px;
+      .dynamic-types .type-hint {
+        margin: 0 0 6px;
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: var(--dim);
       }
-      .dynamic-types label {
+      .dynamic-types .type-options {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .type-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 6px;
+        /* 鍵盤移動後捲進畫面時，避開黏在頂端的頁首。 */
+        scroll-margin: 80px 0 8px;
+      }
+      .type-row.dragging {
+        position: relative;
+        background: var(--panel-2);
+        box-shadow:
+          inset 0 0 0 1px var(--accent, var(--accent-fallback)),
+          0 4px 12px rgba(0, 0, 0, 0.45);
+      }
+      .type-row label {
+        flex: 1 1 auto;
         display: flex;
         align-items: center;
         gap: 6px;
         padding: 5px 0;
+      }
+      .type-handle {
+        padding: 5px 8px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--dim);
+        font: inherit;
+        cursor: grab;
+        user-select: none;
+        /* 觸控拖曳把手時頁面不捲動；把手以外照常捲動。 */
+        touch-action: none;
+      }
+      .type-handle:hover,
+      .type-row.dragging .type-handle {
+        color: var(--text);
+      }
+      :root:has(.type-row.dragging) * {
+        cursor: grabbing;
+      }
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
 
       /* ── 動態桌布（task 4.8）──────────────────────────────────────────── */
@@ -486,6 +535,7 @@
         refreshReplyNote,
         refreshErrorNote,
       } from './settings-fetch.mjs';
+      import { attachTypeOrder } from './settings-type-order.mjs';
 
       /** id → 中文顯示名稱（registry.js 只有給小工具內容用的清單，沒有這份文案）。 */
       const WIDGET_LABELS = {
@@ -502,17 +552,19 @@
       };
       const FINANCE_WIDGET_IDS = new Set(['clock', 'macro', 'fixed', 'dynamic', 'quotes', 'custom1']);
 
-      /** 台股動態事件的類型：`dynamic_types` 的鍵與顯示文字，依畫面順序（host/src/settings.rs 的 `DynamicTypes`）。 */
+      /** 台股動態事件的類型：`dynamic_types` 的鍵與顯示文字，依 `dynamic_order` 的預設順序（host/src/settings.rs）。 */
       const DYNAMIC_TYPE_OPTIONS = [
         { key: 'earnings', label: '財報' },
         { key: 'conference', label: '法說會' },
         { key: 'meeting', label: '股東會' },
         { key: 'dividend', label: '除權息' },
-        { key: 'revenue', label: '月營收' },
         { key: 'punish', label: '處置股' },
+        { key: 'revenue', label: '月營收' },
       ];
       /** 各事件類型已送出、還沒收到回覆的筆數。大於 0 時勾選以使用者的操作為準，不回填。 */
       const dynamicTypePending = Object.fromEntries(DYNAMIC_TYPE_OPTIONS.map(({ key }) => [key, 0]));
+      /** 類型清單的排序（settings-type-order.mjs），由 `buildContentSection` 建立。 */
+      let typeOrder = null;
 
       const app = document.getElementById('app');
       const statusEl = document.getElementById('status');
@@ -891,7 +943,23 @@
               }
             },
           });
-          return el('label', {}, check, label);
+          return el(
+            'li',
+            { class: 'type-row', 'data-type': key },
+            el('button', { type: 'button', class: 'type-handle', 'aria-label': `移動${label}` }, '⠿'),
+            el('label', {}, check, label),
+          );
+        });
+        const list = el('ul', { class: 'type-options' }, options);
+        const live = el('div', { class: 'visually-hidden', 'aria-live': 'polite' });
+        const labelOf = (type) => DYNAMIC_TYPE_OPTIONS.find(({ key }) => key === type).label;
+        typeOrder = attachTypeOrder(list, {
+          savedOrder: () => current.dynamic_order,
+          save: (order, type) => patch({ dynamic_order: order }, `台股動態事件順序：${labelOf(type)}`),
+          labelOf,
+          announce: (text) => {
+            live.textContent = text;
+          },
         });
 
         return el(
@@ -900,9 +968,15 @@
           el('h2', {}, '內容'),
           el(
             'fieldset',
-            { class: 'dynamic-types' },
+            { class: 'dynamic-types', 'aria-describedby': 'dynamic-types-hint' },
             el('legend', {}, '台股動態事件'),
-            el('div', { class: 'type-options' }, options),
+            el(
+              'p',
+              { class: 'type-hint', id: 'dynamic-types-hint' },
+              '小工具由上到下照這個順序顯示。拖曳 ⠿ 或用上下鍵移動。',
+            ),
+            list,
+            live,
           ),
         );
       }
@@ -1253,6 +1327,8 @@
             document.getElementById(id).checked = !!settings.dynamic_types?.[key];
           }
         }
+
+        typeOrder.sync();
 
         if (!skip('data-dir')) {
           document.getElementById('data-dir').value = settings.data_dir ?? '';

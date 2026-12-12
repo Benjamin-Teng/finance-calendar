@@ -11,6 +11,7 @@
     "revenue": true,
     "punish": true
   },
+  "dynamic_order": ["earnings", "conference", "meeting", "dividend", "punish", "revenue"],
   "data_dir": "C:/Users/example/AppData/Local/tw.fintools.fc-host/data",
   "widgets": {
     "clock": {

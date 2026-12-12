@@ -38,7 +38,8 @@ node host/tests/compare/compare.mjs --evidence
 ## 情境與基準檔
 
 情境清單在 `scenarios.mjs`，一個情境＝一個小工具在某個時間、某份資料、某組設定下的畫面。目前涵蓋五個財經小工具與休市行事曆
-（`custom1`，`holiday-calendar`：2026-12-01、預設偏好）的預設畫面，加上跨日、跨週後不重新載入的重算、連續休市日的處置股順延、資料 3 天未更新的頁尾、沒有行情資料、勾選「除權息」、月營收節。
+（`custom1`，`holiday-calendar`：2026-12-01、預設偏好）的預設畫面，加上跨日、跨週後不重新載入的重算、連續休市日的處置股順延、資料 3 天未更新的頁尾、沒有行情資料、勾選「除權息」、自訂類型順序
+（`dynamic-order`：月營收在最前、處置股把日期類隔成兩節）、月營收節。
 
 新增情境：在 `scenarios.mjs` 加一筆，跑 `--scenario <name> --update`，讀過產生的基準檔再提交。
 
@@ -80,6 +81,9 @@ node host/tests/compare/verify-visual-edges.mjs --label after --assert
 
 # 設定視窗：開啟小工具找不到空位時顯示訊息並還原開關
 node host/tests/compare/verify-settings-widget-toggle-reject.mjs
+
+# 設定視窗：台股動態事件類型的滑鼠、觸控與鍵盤排序；--shots <資料夾> 另存一般狀態與拖曳途中的截圖
+node host/tests/compare/verify-settings-dynamic-order.mjs
 
 # 休市行事曆：切檢視、翻頁、篩選、重新載入保留偏好、跨日、最小框版面、編輯版面字級鈕、設定視窗名稱
 node host/tests/compare/verify-holiday-calendar.mjs

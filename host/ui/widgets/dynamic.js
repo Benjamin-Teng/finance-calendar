@@ -11,9 +11,12 @@
 //
 // ## 事件類型（change dynamic-event-types-and-revenue design.md D6／D7）
 // 顯示哪些類型由設定的 `dynamic_types`（六個布林欄位，設定視窗「內容」）決定，各節只在有勾選的
-// 類型時出現；全部取消勾選時顯示提示文字。`dividend` 排在財報之後、法說會之前，影響標題列的
-// 類型順序與同一天多種類型事件的先後；由 `host/tests/compare/compare.mjs` 的 `dynamic-dividend`
-// 情境把關（基準檔在 Lively 版移除前確認過與「手動把 'dividend' 加進 CONFIG.dynTypes」逐行相同）。
+// 類型時出現；全部取消勾選時顯示提示文字。
+//
+// ## 分節（change dynamic-event-types-reorder design.md D2）
+// 各節依設定的 `dynamic_order`（六個類型鍵的排列，宿主保證完整）排列，規則見 `sectionsOf`。節內的
+// 類型順序同時決定標題列出的順序與同一天多種事件的先後；由 `host/tests/compare/compare.mjs` 的
+// `dynamic-dividend`（預設順序）與 `dynamic-order`（日期類拆成兩節）情境把關。
 //
 // ## 「尚無資料」（widget-data-feed spec；task-4.4-brief.md 明確要求）
 // widget-data-feed spec「尚無資料」Requirement：某通道從未取得有效快照時，宿主回報該通道為
@@ -80,11 +83,34 @@ const TYPE_META = {
   revenue: { chip: '月營收', cls: 'var(--c-rev)' },
 };
 
-/** 預告清單的類型，依顯示與同日排序的順序。 */
-const UPCOMING_TYPES = ['earnings', 'dividend', 'conference', 'meeting'];
+/** 日期類：以預告清單顯示、相鄰時合併成一節的類型。 */
+const UPCOMING_TYPES = ['earnings', 'conference', 'meeting', 'dividend'];
 
 /** 設定查詢失敗（`settings` 為空）時顯示的類型，同 host/src/settings.rs `DynamicTypes` 的預設。 */
 const FALLBACK_TYPES = { earnings: true, conference: true, meeting: true, revenue: true, punish: true };
+
+/** 設定查詢失敗時的順序，同 host/src/settings.rs `Settings::dynamic_order` 的預設。 */
+const FALLBACK_ORDER = ['earnings', 'conference', 'meeting', 'dividend', 'punish', 'revenue'];
+
+/**
+ * 已勾選的類型依順序分節：日期類接到前一節（前一節也是日期類時），其餘各自一節。未勾選的類型視為
+ * 不存在，不會把兩側的日期類隔開。
+ * @param {string[]} order
+ * @param {Record<string, boolean>} types
+ * @returns {string[][]} 每節包含的類型
+ */
+function sectionsOf(order, types) {
+  const sections = [];
+  for (const type of order.filter((t) => types[t])) {
+    const last = sections.at(-1);
+    if (last && UPCOMING_TYPES.includes(last[0]) && UPCOMING_TYPES.includes(type)) {
+      last.push(type);
+    } else {
+      sections.push([type]);
+    }
+  }
+  return sections;
+}
 
 /** 月營收：有首次抓到日的公司顯示幾天（含當天）；沒有的顯示到公布月份的幾日。 */
 const REVENUE_DAYS = 7;
@@ -255,8 +281,7 @@ export function mount(container, ctx) {
     sub.textContent = isToday ? `今日 ${common.mdw(target)}` : `休市，順延 ${common.mdw(target)}`;
 
     // ── 預告清單（窗口內今天起全列）──
-    const upTypes = UPCOMING_TYPES.filter((t) => types[t]);
-    if (upTypes.length) {
+    const renderUpcoming = (upTypes) => {
       const label = upTypes.map((t) => TYPE_META[t].chip).join('・');
       list.insertAdjacentHTML('beforeend', `<div class="dayhead">${label}｜近兩週</div>`);
       const rows = data.events
@@ -286,10 +311,10 @@ export function mount(container, ctx) {
            </li>`,
         );
       }
-    }
+    };
 
     // ── 處置股（當日制：目標日落在處置期間內全列）──
-    if (types.punish) {
+    const renderPunish = () => {
       list.insertAdjacentHTML(
         'beforeend',
         `<div class="dayhead">處置股｜${isToday ? '今日' : `順延 ${common.md(target)}`}</div>`,
@@ -312,10 +337,10 @@ export function mount(container, ctx) {
            </li>`,
         );
       }
-    }
+    };
 
     // ── 月營收（design.md D7；固定兩行，見 widget.css `.ev.rev`）──
-    if (types.revenue) {
+    const renderRevenue = () => {
       const month = data.revenue ? `｜${Number(data.revenue.ym.slice(5))}月` : '';
       list.insertAdjacentHTML('beforeend', `<div class="dayhead">月營收${month}</div>`);
       const rows = visibleRevenue(data.revenue, today, common.isoDate);
@@ -334,6 +359,16 @@ export function mount(container, ctx) {
              <span class="n">${common.esc(value)}</span>
            </li>`,
         );
+      }
+    };
+
+    for (const section of sectionsOf(currentSettings?.dynamic_order ?? FALLBACK_ORDER, types)) {
+      if (section[0] === 'punish') {
+        renderPunish();
+      } else if (section[0] === 'revenue') {
+        renderRevenue();
+      } else {
+        renderUpcoming(section);
       }
     }
     // 頁腳（更新時間＋過期／錯誤提醒）已在函式開頭由 renderFooter(snapshot) 算好寫入，

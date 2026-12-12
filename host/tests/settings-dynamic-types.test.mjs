@@ -1,7 +1,8 @@
 // host/tests/settings-dynamic-types.test.mjs
 //
 // dynamic-event-types-and-revenue task 2.2（design.md D6）：設定視窗「內容」的六個台股動態事件類型。
-// 鎖住：項目的順序與文字、切換只送該項的 patch、送出失敗時還原勾選，以及表單回填。
+// 鎖住：項目的預設順序與文字、切換只送該項的 patch、送出失敗時還原勾選，以及表單回填。
+// 排序由 settings-dynamic-order.test.mjs 負責，這裡換成不作用的測試樁。
 //
 // 做法比照 settings-font-scale.test.mjs：從 settings.html 抽出原始碼，在 Node vm context 內以測試樁執行。
 //
@@ -34,8 +35,8 @@ const EXPECTED = [
   ['dynamic-type-conference', '法說會'],
   ['dynamic-type-meeting', '股東會'],
   ['dynamic-type-dividend', '除權息'],
-  ['dynamic-type-revenue', '月營收'],
   ['dynamic-type-punish', '處置股'],
+  ['dynamic-type-revenue', '月營收'],
 ];
 
 function walk(node, fn) {
@@ -56,6 +57,7 @@ function build() {
     WIDGET_IDS: [],
     renderTheme: () => {},
     setStatus: () => {},
+    attachTypeOrder: () => ({ sync: () => {} }),
     isFocused: (id) => id === state.focusedId,
     bridge: {
       updateSettings: (obj) =>
@@ -69,6 +71,7 @@ function build() {
   vm.runInContext(
     [
       'let current = null;',
+      'let typeOrder = null;',
       OPTIONS_SOURCE,
       extract('async function patch(', '\n      }\n'),
       extract('function renderForm(', '\n      }\n'),
@@ -223,6 +226,7 @@ function render(settings, { focusedId, skipFocused } = {}) {
   const context = vm.createContext({
     WIDGET_IDS: [],
     renderTheme: () => {},
+    typeOrder: { sync: () => {} },
     isFocused: (id) => id === focusedId,
     document: { getElementById: (id) => (els[id] ??= { checked: false }) },
   });

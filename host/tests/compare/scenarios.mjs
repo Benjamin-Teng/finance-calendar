@@ -91,6 +91,22 @@ export const SCENARIOS = [
     note: '勾選「除權息」後的預告清單與同日排序',
   },
   {
+    name: 'dynamic-order',
+    widget: 'dynamic',
+    settings: {
+      dynamic_types: {
+        earnings: true,
+        conference: true,
+        meeting: true,
+        dividend: true,
+        revenue: true,
+        punish: true,
+      },
+      dynamic_order: ['revenue', 'earnings', 'conference', 'punish', 'meeting', 'dividend'],
+    },
+    note: '自訂類型順序：月營收在最前，處置股把日期類隔成兩節',
+  },
+  {
     name: 'dynamic-revenue',
     widget: 'dynamic',
     today: '2026-12-16T10:00:00+08:00',
