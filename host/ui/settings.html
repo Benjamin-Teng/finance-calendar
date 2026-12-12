@@ -6,10 +6,10 @@
     <!--
       設定視窗（design.md D4／D10／D12；specs/widget-host-lifecycle「設定持久化」；
       specs/widget-host-windows「小工具外觀模式」；specs/widget-data-feed「資料目錄」；
-      specs/finance-widgets「顯示除權息」；task 5.2）。
+      specs/finance-widgets「財經小工具顯示規則」；task 5.2）。
 
-      一般視窗（可取得焦點、非置底，design.md D10 最後一條）：外觀模式、透明度、主題色、顯示
-      除權息、資料目錄、十個小工具的開關、暫停規則、自動啟動。每個控制項改動時**直接**
+      一般視窗（可取得焦點、非置底，design.md D10 最後一條）：外觀模式、透明度、主題色、台股
+      動態事件類型、資料目錄、十個小工具的開關、暫停規則、自動啟動。每個控制項改動時**直接**
       呼叫 `update_settings(patch)`（bridge.js），不做「編輯中→按儲存」那一套——這裡採用的是
       spec 明文要求的「修改後立即生效」，而不是額外設計一個需要另外驗收的暫存/送出流程。
 
@@ -261,6 +261,28 @@
         font-size: 11.5px;
       }
 
+      fieldset.dynamic-types {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        min-inline-size: 0;
+      }
+      .dynamic-types legend {
+        padding: 0;
+        margin-bottom: 4px;
+      }
+      .dynamic-types .type-options {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2px 8px;
+      }
+      .dynamic-types label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 0;
+      }
+
       /* ── 動態桌布（task 4.8）──────────────────────────────────────────── */
       .theme-grid {
         display: grid;
@@ -479,6 +501,18 @@
         custom5: '擴充插槽 5',
       };
       const FINANCE_WIDGET_IDS = new Set(['clock', 'macro', 'fixed', 'dynamic', 'quotes', 'custom1']);
+
+      /** 台股動態事件的類型：`dynamic_types` 的鍵與顯示文字，依畫面順序（host/src/settings.rs 的 `DynamicTypes`）。 */
+      const DYNAMIC_TYPE_OPTIONS = [
+        { key: 'earnings', label: '財報' },
+        { key: 'conference', label: '法說會' },
+        { key: 'meeting', label: '股東會' },
+        { key: 'dividend', label: '除權息' },
+        { key: 'revenue', label: '月營收' },
+        { key: 'punish', label: '處置股' },
+      ];
+      /** 各事件類型已送出、還沒收到回覆的筆數。大於 0 時勾選以使用者的操作為準，不回填。 */
+      const dynamicTypePending = Object.fromEntries(DYNAMIC_TYPE_OPTIONS.map(({ key }) => [key, 0]));
 
       const app = document.getElementById('app');
       const statusEl = document.getElementById('status');
@@ -839,10 +873,25 @@
 
       // ── 內容 ─────────────────────────────────────────────────────────────────
       function buildContentSection() {
-        const dividendCheck = el('input', {
-          type: 'checkbox',
-          id: 'show-dividend',
-          onchange: () => patch({ show_dividend: dividendCheck.checked }, '顯示除權息'),
+        const options = DYNAMIC_TYPE_OPTIONS.map(({ key, label }) => {
+          const check = el('input', {
+            type: 'checkbox',
+            id: `dynamic-type-${key}`,
+            // 剛點過的控制項有焦點，renderForm 不會回填它，所以最後一筆回覆後（不論成敗）要對齊後端最後
+            // 確認的值。還有回覆在途就不動：提早改回舊值，使用者下一次點擊會送出相反的值。
+            onchange: async () => {
+              dynamicTypePending[key] += 1;
+              await patch(
+                { dynamic_types: { [key]: check.checked } },
+                `台股動態事件：${label}`,
+              );
+              dynamicTypePending[key] -= 1;
+              if (dynamicTypePending[key] === 0) {
+                check.checked = !!current?.dynamic_types?.[key];
+              }
+            },
+          });
+          return el('label', {}, check, label);
         });
 
         return el(
@@ -850,14 +899,10 @@
           {},
           el('h2', {}, '內容'),
           el(
-            'div',
-            { class: 'row' },
-            el('span', { class: 'field-label' }, '顯示除權息'),
-            el(
-              'div',
-              { class: 'control' },
-              el('label', {}, dividendCheck, ' 台股動態事件的預告清單加入除權息場次'),
-            ),
+            'fieldset',
+            { class: 'dynamic-types' },
+            el('legend', {}, '台股動態事件'),
+            el('div', { class: 'type-options' }, options),
           ),
         );
       }
@@ -1202,8 +1247,11 @@
           }
         }
 
-        if (!skip('show-dividend')) {
-          document.getElementById('show-dividend').checked = !!settings.show_dividend;
+        for (const { key } of DYNAMIC_TYPE_OPTIONS) {
+          const id = `dynamic-type-${key}`;
+          if (!skip(id) && dynamicTypePending[key] === 0) {
+            document.getElementById(id).checked = !!settings.dynamic_types?.[key];
+          }
         }
 
         if (!skip('data-dir')) {

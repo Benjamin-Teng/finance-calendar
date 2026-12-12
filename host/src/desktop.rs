@@ -255,6 +255,9 @@ pub mod grid_overlay;
 // 企業 PAC／自動偵測代理（reqwest system-proxy 不讀），見 `desktop/auto_proxy.rs` 模組文件。
 pub mod auto_proxy;
 
+// Big5（cp950）解碼，供月營收來源使用，見 `desktop/codepage.rs` 模組文件。
+pub mod codepage;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as _;

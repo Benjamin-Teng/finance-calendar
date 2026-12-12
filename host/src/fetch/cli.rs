@@ -140,6 +140,7 @@ mod tests {
     use super::*;
     use crate::fetch::errors::normalize_output;
     use crate::fetch::fixture::Scenario;
+    use crate::fetch::oracle;
     use crate::fetch::output::OUTPUT_FILE;
     use crate::fetch::round;
     use crate::fetch::test_util::TempDir;
@@ -158,7 +159,9 @@ mod tests {
 
     fn read_output(dir: &Path) -> Value {
         let bytes = fs::read(dir.join(OUTPUT_FILE)).expect("輸出檔存在");
-        normalize_output(serde_json::from_slice(&bytes).expect("輸出檔是合法 JSON"))
+        normalize_output(oracle::without_revenue(
+            serde_json::from_slice(&bytes).expect("輸出檔是合法 JSON"),
+        ))
     }
 
     fn tmp_leftovers(dir: &Path) -> Vec<String> {

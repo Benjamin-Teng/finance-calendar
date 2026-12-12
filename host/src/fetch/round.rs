@@ -1,7 +1,7 @@
 //! 一輪抓取的組裝（design.md D4、D7；tasks.md 4.1；behavior-inventory B-FLOW-3～11、B-EVT、B-OUT）。
 //!
 //! 對照 Python `update_tw_events.py` 的 `main()`（`:1116-1315`）：依序呼叫十二個來源、串接錯誤、合併事件、
-//! 算 `counts`／`fetched`／`updated`，產生整份 [`Output`]。**所有來源專屬的沿用規則都在各來源的
+//! 算 `counts`／`fetched`／`updated`，產生整份 [`Output`]；另在法說會之後加跑宿主獨有的月營收（[`revenue`]）。**所有來源專屬的沿用規則都在各來源的
 //! `run_guarded` 裡**（見 [`super::outcome`]），這裡只做 `main()` 自己做的事：
 //!
 //! | 步驟 | Python `main()` | 這裡 |
@@ -16,7 +16,7 @@
 //! | `fetched` | 任一「計入新鮮度」的來源 fresh → 現在；否則 `old.fetched or old.updated or 現在` | 同（B-FLOW-7） |
 //! | `updated` | `datetime.now()` 本機時間 | `clock.local_stamp()`（B-DATE-3） |
 //!
-//! 計入 `fresh` 的來源：macro、除權息、股東會、前百大（走快取不算）、法說會（含備援）、SOFR、休市日曆。
+//! 計入 `fresh` 的來源：macro、除權息、股東會、前百大（走快取不算）、法說會（含備援）、月營收、SOFR、休市日曆。
 //! **不計**：處置股、Yahoo 行情、三個桌布鍵——後者在型別上就沒有 `fresh` 欄位（[`WallpaperOutcome`]）。
 //!
 //! # 防線（D7）
@@ -48,7 +48,8 @@ use super::output::{
 };
 use super::quotes::QUOTES;
 use super::{
-    conference, dividend, holidays, macro_ff, margin, meeting, punish, quotes, sofr, top100, twii,
+    conference, dividend, holidays, macro_ff, margin, meeting, punish, quotes, revenue, sofr,
+    top100, twii,
 };
 
 /// 等網路逾時時放在 `errors` 第一筆的訊息（B-FLOW-9，逐字）。
@@ -70,7 +71,7 @@ pub struct RoundResult {
     ///
     /// 為什麼不直接用 `fetched` 是否刷新：`fetched` 刻意排除 Yahoo 行情與處置股（B-FLOW-7，否則「已 N 天
     /// 未更新」永遠不會出現），但只要行情抓得到就代表網路與至少一個來源是通的，不該再每 10–15 分鐘重試。
-    /// 定義＝`fetched` 會被刷新的來源（總經、除權息、股東會、非快取命中的前百大、法說會、SOFR、休市日曆）
+    /// 定義＝`fetched` 會被刷新的來源（總經、除權息、股東會、非快取命中的前百大、法說會、月營收、SOFR、休市日曆）
     /// 任一抓到新資料，**或**處置股兩個市場至少一個沒有錯誤，**或**行情 12 檔中至少一檔沒有錯誤。
     /// 動態桌布三鍵（盤中走勢、日 K、券資比）不計。前百大當日快取沿用、沒有錯誤也不算成功（離線時它永遠
     /// 「沒有錯誤」）。整輪 panic 或被停止＝`false`。
@@ -233,6 +234,8 @@ async fn assemble<F: Fetch>(
     source_done!(progress, top_o.logs);
     let conf_o = conference::run_guarded(fetch, clock, prev, &top_o.value.codes).await;
     source_done!(progress, conf_o.logs);
+    let revenue_o = revenue::run_guarded(fetch, clock, prev, &top_o.value.codes).await;
+    source_done!(progress, revenue_o.logs);
     let punish_o = punish::run_guarded(fetch, clock, prev).await;
     source_done!(progress, punish_o.logs);
     let quotes_o = quotes::run_guarded(fetch, clock, prev).await;
@@ -256,6 +259,7 @@ async fn assemble<F: Fetch>(
         || meeting_o.fresh
         || top_o.fresh
         || conf_o.fresh
+        || revenue_o.fresh
         || sofr_o.fresh
         || holidays_o.fresh;
     // 排程用的「有任何來源成功」（定義與理由見 [`RoundResult::any_source_ok`]）：處置股兩個市場各記一筆
@@ -263,12 +267,13 @@ async fn assemble<F: Fetch>(
     let any_source_ok =
         any_fresh || punish_o.errors.len() < 2 || quotes_o.errors.len() < QUOTES.len();
 
-    // `errors`：依 Python `main()` 的 append 順序（B-FLOW-9）。
+    // `errors`：依 Python `main()` 的 append 順序（B-FLOW-9），月營收接在法說會之後。
     errors.extend(macro_o.errors.iter().cloned());
     errors.extend(div_o.errors.iter().cloned());
     errors.extend(meeting_o.errors.iter().cloned());
     errors.extend(top_o.errors.iter().cloned());
     errors.extend(conf_o.errors.iter().cloned());
+    errors.extend(revenue_o.errors.iter().cloned());
     errors.extend(punish_o.errors.iter().cloned());
     errors.extend(quotes_o.errors.iter().cloned());
     errors.extend(sofr_o.errors.iter().cloned());
@@ -344,6 +349,7 @@ async fn assemble<F: Fetch>(
         twii_intraday: intraday_o.value,
         twii_daily: daily_o.value,
         margin: margin_o.value,
+        revenue: revenue_o.value,
     };
     Ok((output, progress.logs, any_source_ok))
 }
@@ -447,6 +453,7 @@ mod tests {
     use crate::fetch::errors::FetchError;
     use crate::fetch::fixture::{scenario_dirs, FixtureFetch, Scenario};
     use crate::fetch::http::{Request, Response};
+    use crate::fetch::oracle;
     use crate::fetch::test_util::{block_on, py_fixture, TempDir};
     use serde_json::{json, Value};
 
@@ -501,7 +508,7 @@ mod tests {
     }
 
     fn compare_scenario(name: &str, sc: &Scenario) -> Vec<String> {
-        let got = normalize_output(run_scenario(sc));
+        let got = normalize_output(oracle::without_revenue(run_scenario(sc)));
         let expected = normalize_output(sc.expected().expect("expected.json"));
         let mut d = Vec::new();
         diff("$", &got, &expected, &mut d, 20);
@@ -610,9 +617,13 @@ mod tests {
     }
 
     fn ok_body(body: &str) -> Option<Result<Response, FetchError>> {
+        ok_bytes(body.as_bytes())
+    }
+
+    fn ok_bytes(body: &[u8]) -> Option<Result<Response, FetchError>> {
         Some(Ok(Response {
             status: 200,
-            body: body.as_bytes().to_vec(),
+            body: body.to_vec(),
         }))
     }
 
@@ -754,6 +765,122 @@ mod tests {
         assert_ne!(out.updated, OLD_FETCHED, "updated 仍每輪刷新");
     }
 
+    /// 2026-12-12 的一輪：前百大走當日快取，月營收的國內頁回 `revenue` 指定的結果、外國頁正常，其餘來源全部失敗。
+    fn run_with_revenue(
+        prev: Value,
+        revenue: impl Fn() -> Option<Result<Response, FetchError>> + Send + Sync + 'static,
+    ) -> RoundResult {
+        let fetch = Overlay {
+            inner: Scenario::named("recorded-20261005").unwrap().fetch,
+            rule: Box::new(move |url| {
+                if url.contains("t21sc03_115_11_0") {
+                    revenue()
+                } else if url.contains("t21sc03_115_11_1") {
+                    ok_bytes(include_bytes!(
+                        "../../tests/fixtures/revenue/t21sc03_115_11_1.html"
+                    ))
+                } else {
+                    net_err("模擬來源失敗")
+                }
+            }),
+        };
+        let clock = Clock::new(
+            time::macros::datetime!(2026-12-12 18:00:00 +8),
+            time::macros::datetime!(2026-12-12 18:00:00),
+        );
+        let prev = PreviousOutput::from_value(prev);
+        block_on(run_round(&fetch, &clock, &prev, false))
+    }
+
+    fn old_with_todays_top100() -> Value {
+        json!({
+            "fetched": OLD_FETCHED,
+            "updated": OLD_FETCHED,
+            "top100": ["2330"],
+            "top100_date": "2026-12-12",
+        })
+    }
+
+    fn recorded_revenue_page() -> Option<Result<Response, FetchError>> {
+        ok_bytes(include_bytes!(
+            "../../tests/fixtures/revenue/t21sc03_115_11_0.html"
+        ))
+    }
+
+    #[test]
+    fn only_revenue_success_refreshes_fetched() {
+        let result = run_with_revenue(old_with_todays_top100(), recorded_revenue_page);
+        assert!(result.any_source_ok);
+        let out = result.output.unwrap();
+        assert_eq!(out.fetched, "2026-12-12 18:00");
+        assert_eq!(out.revenue.unwrap().items[0].name, "台積電");
+        // 對照：月營收也失敗時維持舊值。
+        let result = run_with_revenue(old_with_todays_top100(), || net_err("斷線"));
+        assert!(!result.any_source_ok);
+        assert_eq!(result.output.unwrap().fetched, OLD_FETCHED);
+    }
+
+    #[test]
+    fn revenue_key_is_omitted_when_never_fetched() {
+        let out = run_with_revenue(old_with_todays_top100(), || net_err("斷線"))
+            .output
+            .unwrap();
+        let v = serde_json::to_value(&out).unwrap();
+        assert!(v.get("revenue").is_none());
+        assert!(v.get("quotes").is_some(), "其餘鍵照常寫出");
+    }
+
+    #[test]
+    fn revenue_failure_does_not_affect_other_sources() {
+        // 除月營收外的來源照回放（原本就沒有營收頁的回應）：加上舊的月營收後，只有它原樣沿用並多一筆錯誤。
+        let sc = Scenario::named("recorded-20261005").unwrap();
+        let old = json!({
+            "ym": "2026-09",
+            "checked": "2026-10-04",
+            "ranked": ["2330"],
+            "items": [{"code": "2330", "name": "台積電", "revenue": 1, "mom": -4.25, "yoy": null, "seen": "2026-10-04"}],
+        });
+        let mut prev = serde_json::to_value(run_scenario(&sc)).unwrap();
+        prev["revenue"] = old.clone();
+        let out = block_on(run_round(
+            &sc.fetch,
+            &sc.clock,
+            &PreviousOutput::from_value(prev),
+            false,
+        ))
+        .output
+        .unwrap();
+        let errors: Vec<&String> = out
+            .errors
+            .iter()
+            .filter(|e| e.starts_with(revenue::ERR_PREFIX))
+            .collect();
+        assert_eq!(errors.len(), 1, "{:?}", out.errors);
+        let v = serde_json::to_value(&out).unwrap();
+        assert_eq!(v["revenue"], old);
+        assert_eq!(
+            normalize_output(oracle::without_revenue(v)),
+            normalize_output(sc.expected().unwrap()),
+            "其他來源的資料與錯誤不受影響"
+        );
+    }
+
+    #[test]
+    fn the_revenue_error_follows_the_conference_errors() {
+        let out = run_with_revenue(old_with_todays_top100(), || net_err("斷線"))
+            .output
+            .unwrap();
+        let at = |prefix: &str| {
+            out.errors
+                .iter()
+                .position(|e| e.starts_with(prefix))
+                .unwrap_or_else(|| panic!("沒有 {prefix}：{:?}", out.errors))
+        };
+        let revenue_at = at(revenue::ERR_PREFIX);
+        assert_eq!(revenue_at, at(conference::ERR_PREFIX_NEWS) + 1);
+        assert_eq!(revenue_at + 1, at("處置股來源失敗（上市）："));
+    }
+
     #[test]
     fn wallpaper_failure_goes_to_wallpaper_errors_not_errors() {
         let ok = run_main(false, |_| None);
@@ -891,7 +1018,7 @@ mod tests {
 
     #[test]
     fn every_source_panicking_still_yields_a_full_output() {
-        // 每個請求都 panic：十二個來源各自隔離，整輪仍有輸出（D7）。
+        // 每個請求都 panic：十三個來源各自隔離，整輪仍有輸出（D7）。
         let sc = Scenario::named("recorded-20261005").unwrap();
         let prev = Scenario::named("all-sources-fail-with-old")
             .unwrap()
@@ -1123,8 +1250,8 @@ mod tests {
         assert!(result.output.is_ok());
         assert_eq!(
             asked.load(Ordering::SeqCst),
-            11,
-            "12 個來源，最後一個之後不再問（輸出已完整）"
+            12,
+            "13 個來源，最後一個之後不再問（輸出已完整）"
         );
     }
 

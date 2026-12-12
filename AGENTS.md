@@ -32,6 +32,9 @@
 - **台股固定事件遇休市順延**：台指期結算、財報截止、月營收截止遇非交易日（週末或 `holidays`）改顯示下一個交易日並加
   「原 M/D」徽章（台指期依期交所規則；財報與月營收是推定）；季結算（第三個週五，那指・道瓊）不依台灣休市日調整。休市日
   以 `holidays` 有的年度為準（年底前來源換成下一年度後會同時有今年與明年，見「資料來源細節」），沒有資料的年度只看週末。計算在 `host/ui/common.js` 的 `fixedOccurrences`。依據與查證來源見 `openspec/changes/archive/2026-10-10-fixed-events-holiday-shift/design.md`。
+- **台股動態事件的類型勾選與月營收節**（change `dynamic-event-types-and-revenue`）：設定 `dynamic_types`（六個布林鍵，除權息預設關閉，其餘開啟；
+  舊 `show_dividend` 只在載入時遷移）決定顯示哪些節，順序為預告清單、處置股、月營收。月營收讀 `tw_events.json` 的 `revenue`，過濾在
+  `host/ui/widgets/dynamic.js`：有首次抓到日的顯示 7 天，沒有的顯示到公布月份 17 日；月營收列固定兩行，不跟共用的收合斷點。
 - **版面**：每個顯示器的工作區切成 48×48 格線記錄位置與大小；從系統匣「編輯版面」拖曳移動、調整大小，放開對齊格線，
   重疊或小於最小格數就彈回（design.md D7）；編輯版面時各顯示器工作區會顯示 48×48 格線。字級（內容倍率）依小工具**寬高自適應**
   ×各小工具字級（編輯版面時小工具右上角 A−／A+，`widgets.<id>.font_scale`，50–300%、10% 間距；已達框大小上限時 A+ 停用）：
@@ -361,7 +364,7 @@
 宿主的 Rust 抓取（`host/src/fetch/`）與凍結的 Python 版 `update_tw_events.py` 走同一套來源、解析規則、韌性設計與輸出格式；
 Python 版是行為等價測試的 oracle（`tests/fetch_oracle/`、`host/tests/fixtures/fetch/`，見「桌面小工具宿主」一節的資料流）。
 **刻意不同之處**列在 `openspec/changes/archive/2026-10-08-data-layer-rust/design.md` D8，主要是：Rust 不保留「憑證驗證失敗改不驗證」的退回
-（嚴格 TLS，SChannel，D2）、上一份輸出中型別不對的鍵逐筆丟棄、不寫 `tw_events.js`、不鏡像到 Lively 資料夾；排程改由宿主依台北時間
+（嚴格 TLS，SChannel，D2）、上一份輸出中型別不對的鍵逐筆丟棄、不寫 `tw_events.js`、不鏡像到 Lively 資料夾；另有 Rust 版獨有的月營收（見下）；排程改由宿主依台北時間
 固定時點執行（見「桌面小工具宿主」）。以下來源事實兩版皆適用，標「Python 版」者只描述舊版行為。
 
 - 輸出 `tw_events.json`（Python 版另寫 `tw_events.js`；兩者 .gitignore 已排除）的各鍵來源。下文的函式／常數名
@@ -371,6 +374,11 @@ Python 版是行為等價測試的 oracle（`tests/fetch_oracle/`、`host/tests/
   - 總經＝ForexFactory 週曆 JSON（thisweek＋nextweek；nextweek 週末才發布、平日自動略過不報錯；USD/EUR/JPY、中高重要性、轉台北時區、內建約 80 條指標中譯字典）
   - **財報／法說會＝MOPS 法人說明會一覽表**（v6.0 起）`POST https://mopsov.twse.com.tw/mops/web/ajax_t100sb02_1`（form：`TYPEK=sii&year=<民國年>&month=<MM>`，抓本月＋下月）→ HTML 表格 regex 解析。**台灣沒有官方「財報公布日」預告 API**（TWSE openapi 143 端點全掃無此物；Yahoo `quoteSummary/calendarEvents` 回 401 需 crumb），法說會就是實務上的財報公布日。只收**市值前百大**；擇要訊息驗得出季別（`第X季`／`XQ26`／`QX`）＝`earnings`、note「Q2 財報」，驗不出＝`conference`、note「法說會」。**Rust 版另看簡報檔（與 Python 版的刻意差異）**：表格第 7、8 欄的簡報檔名是 `<代號><西元年月日><M|E><序號>.pdf`，日期早於召開起日＝財報公布後沿用舊簡報的後續場次（券商論壇等，擇要訊息照樣寫季別），改標 `conference`；同日、較晚或認不出檔名（未來場次寫「內容檔案於當日會後公告於公開資訊觀測站」）維持以季別判定。簡報提前一兩天上傳的第一場會被標成法說會（已知取捨）。依據與樣本範圍見 `host/src/fetch/conference.rs` 模組文件「與 Python 的差異」，對照基準的同一條規則在 `tests/fetch_oracle/expect.py` 的 `first_presentation_only`。日期欄有單日 `115/07/16` 與**區間 `115/06/30 至 115/07/03`** 兩種格式（105 筆中 8 筆是區間），一律取起日。上櫃 `TYPEK=otc` 不抓——實測前百大無一家上櫃。備援＝原 openapi t187ap04_L 篩「第12款」（`fetch_conference_news`，只有當日公告、抓不到未來場次）；`top100` 為空視為來源失敗（否則「只收前百大」會靜默產出空清單、被誤讀成「近兩週沒有財報」）
   - **市值前百大**＝`t187ap03_L` 已發行普通股數 × `STOCK_DAY_ALL` 收盤價，取前 `TOP_N`＝100。兩檔合計約 1.6 MB，故**每日只算一次**（快取在輸出的 `top100`／`top100_date`，同日直接沿用不發請求）。抓失敗沿用舊名單，且**必須保留舊的 `top100_date`**，否則會被當成今天已算過而整天不再重試
+  - **月營收（輸出鍵 `revenue`）為 Rust 版獨有**（`host/src/fetch/revenue.rs`，Python 版沒有這個來源；等價比對以 `oracle.rs` 的 `without_revenue` 去掉此鍵與前綴「月營收來源失敗：」的錯誤）：
+    - 來源＝MOPS 彙總頁 `https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_<民國年>_<月>_<0｜1>.html`，抓台北今天的上一個月。**`_0` 只有國內公司，KY 股等外國公司在 `_1`**，每輪依序抓兩頁再合併；任一頁失敗就整個來源失敗（`checked` 只有一個，收半套結果會讓下一輪把缺的那頁誤標成今天）。靜態 HTML、Big5（以 `desktop/codepage.rs` 解碼）、單位千元、月份不補零。尚無公司公布時回 200 且內文為「查無資料」＝該頁成功、沒有公司。每一頁都要有該月份標題，且解析得出公司或寫明「查無資料」，否則算來源失敗。增減率照抄來源欄位，空白＝`null`；營收可以是 0 或負數。部分金控會在 10 日期限後數天才列入頁面
+    - 收錄＝市值前百大＋同月份先前已收錄的公司。形狀 `{ym, checked, ranked, items:[{code, name, revenue, mom, yoy, seen}]}`，不進 `events`、`counts`、`sources`；從未成功抓到時整鍵省略，成功時計入 `fetched`
+    - **`seen`＝首次抓到日，不是公布日**（頁面只有整頁的出表日期）。已收錄的公司沿用舊 `seen`；新出現的公司要「上次成功抓的是同一個月份、`checked` 是今天或昨天、公司在舊 `ranked` 內」全部成立才標今天，否則 `null`。`ranked` 是上次成功那一輪的前百大；輸出的 `top100` 在營收來源失敗的那一輪也會更新，拿它判斷會把剛進榜的公司誤標成今天
+    - 失敗（含前百大名單為空）整鍵原樣沿用、`checked` 不更新，錯誤記在 `errors` 的法說會之後
   - **各類事件的涵蓋範圍不同**（README 對使用者的說明要與此一致）：財報／法說會＝上市市值前百大（備援來源不篩）；除權息、股東會＝全部上市公司（無上櫃）；處置股＝上市＋上櫃全部股票與 ETF，**不篩前百大**，但代號篩選（`punish.rs` 的 `is_stock_or_etf`：`^\d{4}[A-Z]?$` 或 `^00\d{2,4}$`）會漏掉**英文字尾的 ETF**（槓桿／反向 L/R、債券 B、主動式 A 等）。
   - 除權息＝TWSE TWT48U 即時 API（備援 openapi TWT48U_ALL）；股東會＝openapi t187ap41_L；處置股＝上市 openapi `announcement/punish`＋上櫃 TPEx `tpex_disposal_information`（輸出鍵 `punish`；期間雙格式解析（全形～含斜線／半形~無斜線、民國年）、濾權證只留股票/ETF；**二度處置時來源會「第一次＋第二次處置」兩筆公告並存**，同 code 只保留 end 最大那筆，times 取保留筆的 NumberOfAnnouncement＝累計次數；**TPEx openapi 不吃日期參數、空資料回「單筆空白樣板列」而非空陣列**——2026-07-11 實測）
   - 行情＝Yahoo v8 chart（免金鑰；UA 換掉 Python 預設值即可、免 crumb；現價＝`meta.regularMarketPrice`，v8 沒有 `previousClose` 這個鍵）。**昨收絕不可用 `meta.chartPreviousClose`**：那是「所請求 range **起點之前**」的收盤，`range=5d` 下＝數個交易日前，漲跌幅會變成**多日累計**——平靜的一週看起來像日變動，故從 v1 起一直沒被發現（2026-07-31 抓到：加權當日 +7.98% 顯示成 −1.18%、台積電 +9.98% 顯示成 +3.19%）。**改由 `prev_close_from_chart()` 從 close 序列自取**：盤中 Yahoo 會在「當日 K」之外**另附一筆即時報價**（USDTWD=X 實測：當日 K 的 close 為 null、另有一筆盤中即時值），同一交易日佔兩個位置，故先用 `meta.gmtoffset` 換算交易所當地日期歸戶去重（各檔 K 皆落在當地開盤整點、離換日點夠遠），再取最後一個「與當前交易日不同日」的收盤；無 timestamp 可對齊才退回倒數第二筆有效收盤，序列不足才退回 `chartPreviousClose`。`range=5d` 維持不變（要留窗口給連假／停市）。標的在檔頂 `QUOTES`，**預設 13 檔**：USD/TWD、US 10Y、WTI、加權、台積電、日經225、KOSPI、歐股50、道瓊、S&P 500、NASDAQ、**費半（^SOX）**（以上 Yahoo）＋SOFR 3M（NY Fed `sofrai/last/2` 90 天複合平均，`fetch_sofr()` 另抓、append 在最後）。櫃買指數 Yahoo 已停更，要加走 TPEx openapi `/tpex_index`。stooq 備援已死（JS PoW 反爬）。

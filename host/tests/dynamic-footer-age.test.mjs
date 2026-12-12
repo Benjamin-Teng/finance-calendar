@@ -148,7 +148,7 @@ async function main() {
     common: sandbox.__test.common,
     config: { maxHeight: 640 },
     snapshot,
-    settings: { show_dividend: false, data_dir: '/data' },
+    settings: { dynamic_types: { earnings: true, punish: true }, data_dir: '/data' },
     onData: () => {},
     onSettings: () => {},
   };

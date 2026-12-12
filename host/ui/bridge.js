@@ -204,7 +204,14 @@ async function fetchFixtureSettings() {
   // fixtures/settings.json 讀不到時的最小退回值——欄位形狀對照 host/src/settings.rs
   // 的 `Settings`（snake_case，該 struct 沒有 `rename_all`），只給小工具渲染會用到的欄位。
   cachedFixtureSettings = {
-    show_dividend: false,
+    dynamic_types: {
+      earnings: true,
+      conference: true,
+      meeting: true,
+      dividend: false,
+      revenue: true,
+      punish: true,
+    },
     opacity: 0.55,
     accent_color: '#e0aa54',
   };
@@ -331,8 +338,19 @@ export async function updateSettings(patch) {
     throw message;
   }
   const current = await fetchFixtureSettings();
-  cachedFixtureSettings = { ...current, ...patch };
+  cachedFixtureSettings = mergeFixtureSettings(current, patch);
   return cachedFixtureSettings;
+}
+
+/** 物件逐鍵遞迴合併、其他值直接取代，比照宿主 `merge_json`：只帶一個子欄位的 patch
+ * （`{ dynamic_types: { dividend: true } }`）不會弄丟同一個物件的其他欄位。 */
+function mergeFixtureSettings(base, patch) {
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    merged[key] = isObject(value) && isObject(base[key]) ? mergeFixtureSettings(base[key], value) : value;
+  }
+  return merged;
 }
 
 // ── 動態桌布（dynamic-wallpaper task 4.8；host/src/wallpaper_settings.rs，只給設定視窗） ──────────

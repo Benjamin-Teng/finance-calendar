@@ -91,6 +91,18 @@ for (const [id, expected] of Object.entries(COLLAPSIBLE)) {
   });
 }
 
+test('月營收列不論寬度都是兩行：規則在 @media 之外', () => {
+  const outside = mediaBlocks(css).reduce((text, b) => text.replace(b.body, ''), css);
+  const rule = (selector) => {
+    const at = outside.indexOf(`\n${selector} {`);
+    assert.ok(at >= 0, `widget.css 的 @media 之外缺少「${selector}」`);
+    return outside.slice(at, outside.indexOf('}', at));
+  };
+  assert.match(rule('.ev.rev'), /flex-wrap: wrap;/);
+  assert.match(rule('.ev.rev b'), /flex: 1 1 0;[\s\S]*min-width: 0;[\s\S]*overflow-wrap: anywhere;/);
+  assert.match(rule('.ev.rev .n'), /flex: 1 0 100%;[\s\S]*margin-left: 0;/);
+});
+
 test('總經日曆 min 寬 ≤ 266（0.64 倍設計寬、字級 200% 時倍率至少 1.2）', () => {
   assert.ok(widgetZoomBoxes().macro.minWidth <= 266);
 });

@@ -11,7 +11,7 @@
 //   fixture    tw-events fixture，相對於本目錄；省略＝host/ui/fixtures/tw-events.json
 //   advanceTo  有值時頁面只在 `today` 導覽一次，之後不重新載入、把時間換成這個值並送
 //              visibilitychange 再擷取（驗證「恢復後立即重算」，spec「跨日更新」）
-//   settings   覆寫 fixture `settings.json` 的頂層鍵（例如 `{ show_dividend: true }`）
+//   settings   覆寫 fixture `settings.json` 的頂層鍵（物件整個取代，例如 `dynamic_types` 要列全六項）
 //   note       這個情境在驗什麼
 
 // 週一、平日下午、非跨日邊界；同時是 host/ui/fixtures/tw-events.json 的休市日之一，
@@ -78,8 +78,24 @@ export const SCENARIOS = [
   {
     name: 'dynamic-dividend',
     widget: 'dynamic',
-    settings: { show_dividend: true },
-    note: '設定打開「顯示除權息」後的預告清單與同日排序',
+    settings: {
+      dynamic_types: {
+        earnings: true,
+        conference: true,
+        meeting: true,
+        dividend: true,
+        revenue: true,
+        punish: true,
+      },
+    },
+    note: '勾選「除權息」後的預告清單與同日排序',
+  },
+  {
+    name: 'dynamic-revenue',
+    widget: 'dynamic',
+    today: '2026-12-16T10:00:00+08:00',
+    fixture: 'fixtures/tw-events-revenue.json',
+    note: '月營收節：今天的「新」標記、7 天內、不標日期、金額與增減率格式',
   },
   {
     name: 'quotes-empty',

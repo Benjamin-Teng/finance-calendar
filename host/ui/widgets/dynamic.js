@@ -6,19 +6,14 @@
 // 只改「資料從哪來」（Lively 版靠全域 `data` 參數，這裡改吃完整的 snapshot 物件——
 // `ctx.snapshot`／`ctx.onData` 推送的形狀，理由見下方「尚無資料」一節）、「DOM 容器」
 // （Lively 版寫死 `$('dynList')` 等全域 id，這裡改成 `mount()` 自己建立的區域變數）與
-// 「顯示除權息」改由設定控制（design.md D11 明列的刻意差異，見下方），上節預告清單／下節
-// 處置股（非交易日順延、當日制）判斷邏輯逐字相同，不做任何「順手改善」。
+// 事件類型改由設定勾選（見下方），預告清單／處置股（非交易日順延、當日制）的判斷邏輯逐字相同，
+// 不做任何「順手改善」。
 //
-// ## 「顯示除權息」設定（task-4.4-brief.md；specs/finance-widgets「顯示除權息」）
-// Lively 版 `CONFIG.dynTypes` 是寫死的常數（預設 `['earnings','conference','meeting',
-// 'punish']`，不含 `'dividend'`），要顯示除權息得手動改檔案。新架構改由
-// `host/src/settings.rs` 的 `Settings.show_dividend`（設定視窗尚未實作，task 5.2）控制：
-// `true` 時把 `'dividend'` 併入本檔算出的 `dynTypes`（上節，`'punish'` 以外的類型）。
-// `dividend` 在陣列中的排序（財報之後、法說會之前）只影響「同一天有多種類型事件」時的
-// tie-break 順序，Lively 版原始碼只註明「把 'dividend' 加回陣列即可恢復」未明確規定位置——
-// 這是 task 4.4 的判斷。預設設定（`host/ui/fixtures/settings.json` 的 `show_dividend:false`）下不會出現
-// 除權息項目；設定打開後的清單與同日排序由 `host/tests/compare/compare.mjs` 的 `dynamic-dividend` 情境
-// 把關（基準檔在 Lively 版移除前確認過與「手動把 'dividend' 加進 CONFIG.dynTypes」的結果逐行相同）。
+// ## 事件類型（change dynamic-event-types-and-revenue design.md D6／D7）
+// 顯示哪些類型由設定的 `dynamic_types`（六個布林欄位，設定視窗「內容」）決定，各節只在有勾選的
+// 類型時出現；全部取消勾選時顯示提示文字。`dividend` 排在財報之後、法說會之前，影響標題列的
+// 類型順序與同一天多種類型事件的先後；由 `host/tests/compare/compare.mjs` 的 `dynamic-dividend`
+// 情境把關（基準檔在 Lively 版移除前確認過與「手動把 'dividend' 加進 CONFIG.dynTypes」逐行相同）。
 //
 // ## 「尚無資料」（widget-data-feed spec；task-4.4-brief.md 明確要求）
 // widget-data-feed spec「尚無資料」Requirement：某通道從未取得有效快照時，宿主回報該通道為
@@ -82,20 +77,60 @@ const TYPE_META = {
   meeting: { chip: '股東會', cls: 'var(--c-meet)' },
   conference: { chip: '法說會', cls: 'var(--c-conf)' },
   punish: { chip: '處置', cls: 'var(--c-punish)' },
+  revenue: { chip: '月營收', cls: 'var(--c-rev)' },
 };
 
-/** Lively 版預設 `CONFIG.dynTypes`（finance-calendar.html v6.2）。 */
-const DEFAULT_DYN_TYPES = ['earnings', 'conference', 'meeting', 'punish'];
+/** 預告清單的類型，依顯示與同日排序的順序。 */
+const UPCOMING_TYPES = ['earnings', 'dividend', 'conference', 'meeting'];
+
+/** 設定查詢失敗（`settings` 為空）時顯示的類型，同 host/src/settings.rs `DynamicTypes` 的預設。 */
+const FALLBACK_TYPES = { earnings: true, conference: true, meeting: true, revenue: true, punish: true };
+
+/** 月營收：有首次抓到日的公司顯示幾天（含當天）；沒有的顯示到公布月份的幾日。 */
+const REVENUE_DAYS = 7;
+const REVENUE_UNDATED_LAST_DAY = 17;
+
+/** 四捨五入到 `digits` 位小數並加千分位。 */
+const fixedNumber = (v, digits) =>
+  v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** 營收（千元）→ 億元：絕對值 100 億以上取整數、以下一位小數，未滿 0.1 億改用萬元。 */
+function revenueText(thousands) {
+  const abs = Math.abs(thousands);
+  const sign = thousands < 0 ? '-' : '';
+  if (abs < 10000) {
+    return `${sign}${fixedNumber(abs / 10, 0)} 萬`;
+  }
+  const yi = abs / 100000;
+  return `${sign}${fixedNumber(yi, yi >= 100 ? 0 : 1)} 億`;
+}
+
+/** 增減率，例如「年增 63.5%」「月減 4.3%」；來源沒有數值時是「年增 —」。 */
+function changeText(prefix, pct) {
+  if (typeof pct !== 'number') {
+    return `${prefix}增 —`;
+  }
+  return `${prefix}${pct < 0 ? '減' : '增'} ${fixedNumber(Math.abs(pct), 1)}%`;
+}
 
 /**
- * 「顯示除權息」設定 → 本次渲染要用的 `dynTypes`（見檔頭說明，排序為本 task 的判斷）。
- * @param {{ show_dividend?: boolean }|null|undefined} settings
+ * 今天要顯示的月營收列（design.md D7）：新的在前、沒有首次抓到日的最後，同日維持資料順序（市值）。
+ * @param {{ ym: string, items: Array<{ seen: string|null }> }|undefined} revenue
+ * @param {Date} today 已 `strip` 的今天。
+ * @param {(d: Date) => string} isoDate
  */
-function dynTypesFor(settings) {
-  if (settings && settings.show_dividend) {
-    return ['earnings', 'dividend', 'conference', 'meeting', 'punish'];
+function visibleRevenue(revenue, today, isoDate) {
+  if (!revenue) {
+    return []; // 缺鍵＝從未抓到過
   }
-  return DEFAULT_DYN_TYPES;
+  const todayIso = isoDate(today);
+  const oldest = isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - REVENUE_DAYS + 1));
+  const [y, m] = revenue.ym.split('-').map(Number);
+  // `m` 從 1 起算，當成 Date 的月份索引剛好是次月。
+  const undatedLast = isoDate(new Date(y, m, REVENUE_UNDATED_LAST_DAY));
+  return revenue.items
+    .filter((r) => (r.seen ? oldest <= r.seen && r.seen <= todayIso : todayIso <= undatedLast))
+    .sort((a, b) => (b.seen || '').localeCompare(a.seen || ''));
 }
 
 /**
@@ -179,6 +214,14 @@ export function mount(container, ctx) {
     list.innerHTML = '';
     renderFooter(snapshot); // fix round 1：獨立呼叫，涵蓋下面兩個早退分支，不用各自清空頁腳。
 
+    // 全部取消勾選與有沒有資料無關，先判斷。標題列的日期是處置股的目標日，這時沒有意義，清掉。
+    const types = currentSettings?.dynamic_types ?? FALLBACK_TYPES;
+    if (!Object.values(types).some(Boolean)) {
+      sub.textContent = '';
+      list.innerHTML = '<div class="empty">尚未選擇事件類型 —— 可在設定視窗「內容」勾選</div>';
+      return;
+    }
+
     if (!snapshot || snapshot.status !== 'ok' || !snapshot.data) {
       // widget-data-feed spec「尚無資料」：通道從未取得有效快照時顯示提示而不是空白，文字依
       // 抓取狀態區分（抓取已關閉、最近一輪失敗、其餘；含資料目錄路徑），與總經日曆共用
@@ -211,9 +254,8 @@ export function mount(container, ctx) {
     const isToday = target.getTime() === today.getTime();
     sub.textContent = isToday ? `今日 ${common.mdw(target)}` : `休市，順延 ${common.mdw(target)}`;
 
-    // ── 上節：預告清單（dynTypes 中 punish 以外的類型；窗口內今天起全列）──
-    const dynTypes = dynTypesFor(currentSettings);
-    const upTypes = dynTypes.filter((t) => t !== 'punish');
+    // ── 預告清單（窗口內今天起全列）──
+    const upTypes = UPCOMING_TYPES.filter((t) => types[t]);
     if (upTypes.length) {
       const label = upTypes.map((t) => TYPE_META[t].chip).join('・');
       list.insertAdjacentHTML('beforeend', `<div class="dayhead">${label}｜近兩週</div>`);
@@ -222,7 +264,7 @@ export function mount(container, ctx) {
         .sort(
           (a, b) =>
             a.date.localeCompare(b.date) ||
-            dynTypes.indexOf(a.type) - dynTypes.indexOf(b.type) ||
+            upTypes.indexOf(a.type) - upTypes.indexOf(b.type) ||
             (a.code || '').localeCompare(b.code || ''),
         );
       if (!rows.length) {
@@ -246,8 +288,8 @@ export function mount(container, ctx) {
       }
     }
 
-    // ── 下節：處置股（當日制：目標日落在處置期間內全列）──
-    if (dynTypes.includes('punish')) {
+    // ── 處置股（當日制：目標日落在處置期間內全列）──
+    if (types.punish) {
       list.insertAdjacentHTML(
         'beforeend',
         `<div class="dayhead">處置股｜${isToday ? '今日' : `順延 ${common.md(target)}`}</div>`,
@@ -271,6 +313,29 @@ export function mount(container, ctx) {
         );
       }
     }
+
+    // ── 月營收（design.md D7；固定兩行，見 widget.css `.ev.rev`）──
+    if (types.revenue) {
+      const month = data.revenue ? `｜${Number(data.revenue.ym.slice(5))}月` : '';
+      list.insertAdjacentHTML('beforeend', `<div class="dayhead">月營收${month}</div>`);
+      const rows = visibleRevenue(data.revenue, today, common.isoDate);
+      if (!rows.length) {
+        list.insertAdjacentHTML('beforeend', '<div class="empty">近期無月營收</div>');
+      }
+      for (const r of rows) {
+        const value = [revenueText(r.revenue), changeText('年', r.yoy), changeText('月', r.mom)].join('・');
+        list.insertAdjacentHTML(
+          'beforeend',
+          `<li class="ev rev">
+             <span class="d">${r.seen ? common.mdw(new Date(`${r.seen}T00:00:00`)) : '—'}</span>
+             <span class="chip" style="--c:${TYPE_META.revenue.cls}">${TYPE_META.revenue.chip}</span>
+             <b>${common.esc(r.code)} ${common.esc(r.name)}</b>
+             ${r.seen === todayIso ? '<span class="badge">新</span>' : ''}
+             <span class="n">${common.esc(value)}</span>
+           </li>`,
+        );
+      }
+    }
     // 頁腳（更新時間＋過期／錯誤提醒）已在函式開頭由 renderFooter(snapshot) 算好寫入，
     // 這裡不用再重複一次（fix round 1）。
   }
@@ -288,9 +353,9 @@ export function mount(container, ctx) {
   }
   ctx.onSettings((newSettings) => {
     currentSettings = newSettings;
-    // task 5.2：透明度／主題色即時套用，與「顯示除權息」改動走同一筆 settings 事件。
+    // task 5.2：透明度／主題色即時套用，與事件類型勾選走同一筆 settings 事件。
     common.applyAppearance(newSettings);
-    // 設定變更（例如「顯示除權息」開關）是使用者的明確動作，不是週期性雜訊，直接整份重建；
+    // 設定變更（例如勾選事件類型）是使用者的明確動作，不是週期性雜訊，直接整份重建；
     // 與下面「週期重算不可打斷捲動位置」的顧慮（針對無條件的定時觸發）是兩回事。
     render(lastSnapshot);
   });

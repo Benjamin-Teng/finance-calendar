@@ -10,6 +10,7 @@
 //! - [`outcome`]：各來源共用的 [`outcome::SourceOutcome`] 與 panic 隔離 [`outcome::guarded`]（D7）。
 //! - 來源模組（每個一個檔，只靠 `Fetch`＋`Clock`＋上一份輸出就能實作與測試）：[`macro_ff`]、
 //!   [`sofr`]、[`holidays`]（3.1）、[`dividend`]、[`meeting`]、[`top100`]（3.2）、[`conference`]（3.3；另有 [`html_text`]、[`html_entities`]：Python `html.unescape` 與其具名表）、[`punish`]、[`quotes`]（3.4）、[`twii`]（盤中走勢＋日 K）、[`margin`]（券資比；3.5。這三個動態桌布鍵回傳 [`outcome::WallpaperOutcome`]：錯誤進 `wallpaper_errors`、不計 `fresh`）。
+//!   [`revenue`]（月營收，宿主獨有、Python 版沒有；dynamic-event-types-and-revenue）。
 //! - [`events`]：台股事件的窗口、去重、排序（B-EVT）與舊事件沿用，3.2～3.3 的來源與 4.1 組裝共用。
 //! - `oracle`（僅測試）：對每個樣本情境與 Python 的 `expected.json` 對照的共用小工具。
 //! - [`round`]：一輪的組裝（`run_round`）與寫檔（`write_round`），4.1；對照 Python `main()`。
@@ -45,6 +46,7 @@ pub mod output;
 pub mod punish;
 pub mod quotes;
 pub mod report;
+pub mod revenue;
 pub mod round;
 pub mod sched;
 pub mod scheduler;

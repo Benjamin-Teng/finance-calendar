@@ -26,7 +26,7 @@
          ＝`"<exe>" --autostart`（路徑加引號）。
       6. 勾掉 checkbox → 驗證 get_settings().autostart=false 且登錄機碼被刪除。
       6b. 從外部把 Run 值設成哨兵字串（模擬安裝檔登錄）→ get_settings().autostart=true；再以
-         update_settings 改另一個欄位（show_dividend）→ 哨兵不變（其他設定的修改不碰登錄）。
+         update_settings 改另一個欄位（dynamic_types.dividend）→ 哨兵不變（其他設定的修改不碰登錄）。
          整段 3–6b 後 StartupApproved 停用旗標仍原封不動。
       7. 結束宿主，手動刪除登錄機碼；以 `--autostart` 參數重新啟動（模擬登入時的真實呼叫
          方式）→ 驗證：(a) 平常啟動**不**寫登錄機碼；(b) 全程未出現「財經桌布設定」視窗（即使
@@ -287,11 +287,11 @@ try {
     $backendAfterExternal = Invoke-SettingsEval "window.__TAURI__.core.invoke('get_settings').then(s => s.autostart)"
     $log.WriteLine("## $(Get-Ts) 外部寫入哨兵 Run 值後 get_settings().autostart=$backendAfterExternal")
     $results['外部登錄 Run 值（模擬安裝檔）→ get_settings().autostart=true'] = ($backendAfterExternal -match 'true')
-    $otherPatch = Invoke-SettingsEval "window.__TAURI__.core.invoke('get_settings').then(s => window.__TAURI__.core.invoke('update_settings', { patch: { show_dividend: !s.show_dividend } })).then(s => 'ok ' + s.show_dividend)"
+    $otherPatch = Invoke-SettingsEval "window.__TAURI__.core.invoke('get_settings').then(s => window.__TAURI__.core.invoke('update_settings', { patch: { dynamic_types: { dividend: !s.dynamic_types.dividend } } })).then(s => 'ok ' + s.dynamic_types.dividend)"
     Start-Sleep -Milliseconds 800
     $regAfterOther = Get-AutostartRegValue
-    $log.WriteLine("## $(Get-Ts) 改 show_dividend（$otherPatch）後登錄值＝$regAfterOther（應仍是哨兵）")
-    $results['改其他設定（show_dividend）→ 不碰登錄（哨兵不變）'] = ($otherPatch -match 'ok') -and ($regAfterOther -eq $Sentinel)
+    $log.WriteLine("## $(Get-Ts) 改 dynamic_types.dividend（$otherPatch）後登錄值＝$regAfterOther（應仍是哨兵）")
+    $results['改其他設定（dynamic_types.dividend）→ 不碰登錄（哨兵不變）'] = ($otherPatch -match 'ok') -and ($regAfterOther -eq $Sentinel)
     $approvedAfterToggle = Get-ApprovedRegHex
     $log.WriteLine("## $(Get-Ts) 勾選／勾掉／改其他設定後 StartupApproved＝$approvedAfterToggle")
     $results['設定切換全程不改寫 StartupApproved'] = ($approvedAfterToggle -eq $UserDisabledHex)

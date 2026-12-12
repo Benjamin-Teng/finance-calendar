@@ -61,12 +61,17 @@ impl MapFetch {
     }
 
     /// 登記一個 200 的 JSON／文字本體。
-    pub fn ok(mut self, url: &str, body: &str) -> Self {
+    pub fn ok(self, url: &str, body: &str) -> Self {
+        self.ok_bytes(url, body.as_bytes())
+    }
+
+    /// 登記一個 200 的位元組本體（非 UTF-8 的頁面用）。
+    pub fn ok_bytes(mut self, url: &str, body: &[u8]) -> Self {
         self.routes.insert(
             url.to_string(),
             Ok(Response {
                 status: 200,
-                body: body.as_bytes().to_vec(),
+                body: body.to_vec(),
             }),
         );
         self

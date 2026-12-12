@@ -1,7 +1,7 @@
 //! 輸出結構與原子寫檔（design.md D6、D10；behavior-inventory B-OUT、B-FLOW-13、B-FLOW-17）。
 //!
 //! 欄位宣告順序＝B-OUT-6 的鍵序（`serde` 依宣告順序序列化），子結構（B-OUT-7～10）也用 struct。
-//! 可省略的鍵（`holidays`、`twii_intraday`、`twii_daily`、`margin`）用 `Option` ＋
+//! 可省略的鍵（`holidays`、`twii_intraday`、`twii_daily`、`margin`、`revenue`）用 `Option` ＋
 //! `skip_serializing_if`：`None` ＝整鍵不出現（B-OUT 表「何時存在」欄）。三個動態桌布鍵的內部
 //! 形狀先以 `serde_json::Value` 保存（3.5 再細化），但省略規則是對的。
 //!
@@ -22,6 +22,8 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use super::revenue::Revenue;
 
 /// 輸出檔名（宿主 `data.rs` 的 `JsonFileSource` 讀同一個檔名）。
 pub const OUTPUT_FILE: &str = "tw_events.json";
@@ -177,7 +179,7 @@ pub struct Quote {
     pub t: Option<i64>,
 }
 
-/// 整份輸出（B-OUT-6 鍵序）。
+/// 整份輸出（B-OUT-6 鍵序，宿主獨有的 `revenue` 在最後）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Output {
     /// 本機時間 `%Y-%m-%d %H:%M`（B-DATE-3），每輪必刷新。
@@ -207,6 +209,9 @@ pub struct Output {
     pub twii_daily: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<Value>,
+    /// 月營收；從未成功抓到過時整鍵省略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revenue: Option<Revenue>,
 }
 
 /// 原子寫入 `<dir>/tw_events.json`：目錄不存在就建；失敗時清掉暫存檔再回報錯誤。
@@ -364,6 +369,7 @@ mod tests {
             twii_intraday: None,
             twii_daily: None,
             margin: None,
+            revenue: None,
         }
     }
 
@@ -387,6 +393,12 @@ mod tests {
         out.twii_intraday = Some(json!({"date": "2026-10-02", "points": []}));
         out.twii_daily = Some(json!([]));
         out.margin = Some(json!({}));
+        out.revenue = Some(Revenue {
+            ym: "2026-09".into(),
+            checked: "2026-10-05".into(),
+            ranked: vec![],
+            items: vec![],
+        });
         let text = serde_json::to_string_pretty(&out).unwrap();
         assert_eq!(
             top_level_key_order(&text),
@@ -409,6 +421,7 @@ mod tests {
                 "twii_intraday",
                 "twii_daily",
                 "margin",
+                "revenue",
             ]
         );
     }
@@ -416,7 +429,13 @@ mod tests {
     #[test]
     fn omitted_keys_are_absent_but_null_keys_stay() {
         let v = serde_json::to_value(sample()).unwrap();
-        for k in ["holidays", "twii_intraday", "twii_daily", "margin"] {
+        for k in [
+            "holidays",
+            "twii_intraday",
+            "twii_daily",
+            "margin",
+            "revenue",
+        ] {
             assert!(v.get(k).is_none(), "{k} 應省略");
         }
         // `top100_date`、`quotes[].t` 是 null、不是省略；`wallpaper_errors` 永遠存在。

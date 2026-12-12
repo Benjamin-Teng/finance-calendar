@@ -139,7 +139,17 @@ function worstFixture(base) {
     { code, name, start: '2026-12-15', end: '2026-12-31', times: 2, market: '上櫃' },
     { code: `${code}`, name, start: '2026-12-20', end: '2026-12-31', times: 1, market: '上市' },
   ]);
-  return { ...base, macro, events, punish, updated: '2026-12-28 23:58', fetched: '2026-12-28 23:58' };
+  // 月營收：今天首次抓到（帶「新」標記）、千分位營收與四位數增減率；另一組是前一天抓到、帶負號。
+  const revenue = {
+    ym: '2026-11',
+    checked: '2026-12-28',
+    ranked: names.map(([code]) => code),
+    items: names.flatMap(([code, name]) => [
+      { code, name, revenue: 561906541, mom: -1234.56, yoy: 1234.56, seen: '2026-12-28' },
+      { code, name, revenue: -9990000, mom: null, yoy: -1234.56, seen: '2026-12-27' },
+    ]),
+  };
+  return { ...base, macro, events, punish, revenue, updated: '2026-12-28 23:58', fetched: '2026-12-28 23:58' };
 }
 
 // 台股固定事件的列由日期計算、不吃資料：渲染後再附加最差組合（最寬日期、各種最長標籤、最寬的
@@ -242,18 +252,21 @@ function pageCheck(floorEm) {
   return { raw, readable };
 }
 
-/** 頁面端：每個 `.ev`（有數值者）目前是否為兩行（`.n` 在標題下方）。 */
+/** 頁面端：每個 `.ev`（有數值者）目前是否為兩行（`.n` 在標題下方）。月營收列（`.rev`）不論寬度都是兩行，另計。 */
 function pageRowShape() {
   let single = 0;
   let double = 0;
+  const rev = { single: 0, double: 0 };
   for (const row of document.querySelectorAll('.ev')) {
     const b = row.querySelector(':scope > b');
     const n = row.querySelector(':scope > .n');
     if (!b || !n || !n.textContent.trim()) continue;
-    if (n.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5) double++;
+    const twoLines = n.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5;
+    if (row.classList.contains('rev')) rev[twoLines ? 'double' : 'single']++;
+    else if (twoLines) double++;
     else single++;
   }
-  return { single, double };
+  return { single, double, rev };
 }
 
 /** 頁面端：面板內所有元素的矩形（比較 actual 與 legacy 版面是否逐元素相同）。 */

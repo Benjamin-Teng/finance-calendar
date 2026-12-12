@@ -28,12 +28,13 @@
   --faint: rgba(221, 228, 240, 0.34);
   --up: #e05555; /* 行情條：紅漲 */
   --dn: #3fae76; /* 行情條：綠跌（台股慣例） */
-  /* 台股動態事件四類 chip 色（task 4.4，沿用 finance-calendar.html :root，v6.2）。 */
+  /* 台股動態事件各類 chip 色（task 4.4，沿用 finance-calendar.html :root，v6.2）。 */
   --c-earn: #a97fe0; /* 財報 */
   --c-div: #e06060; /* 除權息 */
   --c-meet: #5b93e0; /* 股東會 */
   --c-conf: #48b98e; /* 法說會 */
   --c-punish: #d0784a; /* 處置股 */
+  --c-rev: #7f5cff; /* 月營收 */
 }
 
 * {
@@ -456,6 +457,26 @@ body {
   :root[data-widget='dynamic'] .ev .n:empty {
     display: none;
   }
+}
+
+/* 月營收列（change dynamic-event-types-and-revenue design.md D7）：不論寬度都是兩行——日期、標籤、
+   公司、標記一行，數值另起一行。數值比其他列長，單行在預設寬度附近會擠壞或被裁切；只套用在這種列，
+   上面的收合斷點與其他列的版面不變。 */
+.ev.rev {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.ev.rev b {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev.rev .n {
+  flex: 1 0 100%;
+  margin-left: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ── 時鐘：六個交易所的當地時間（change clock-six-exchanges；版面 2026-11-16 改為左三右三） ─────

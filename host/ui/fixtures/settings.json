@@ -3,7 +3,14 @@
   "appearance_mode": "acrylic",
   "opacity": 0.55,
   "accent_color": "#e0aa54",
-  "show_dividend": false,
+  "dynamic_types": {
+    "earnings": true,
+    "conference": true,
+    "meeting": true,
+    "dividend": false,
+    "revenue": true,
+    "punish": true
+  },
   "data_dir": "C:/Users/example/AppData/Local/tw.fintools.fc-host/data",
   "widgets": {
     "clock": {

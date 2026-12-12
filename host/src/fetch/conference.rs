@@ -199,9 +199,9 @@ async fn news_stage<F: Fetch>(fetch: &F) -> SourceOutcome<Option<Vec<Event>>> {
     }
 }
 
-/// B-CONF-2：本月（k=0）與下月（k=1）的 `(民國年, 月)`，跨年進位。對應 Python：
+/// B-CONF-2：本月（k=0）與下月（k=1）的 `(民國年, 月)`，跨年進位；月營收用上一個月（k=-1）。對應 Python：
 /// `mo = today.month + k; y, mo = today.year + (mo - 1) // 12, (mo - 1) % 12 + 1`。
-fn month_params(year: i32, month: u8, k: i32) -> (i32, i32) {
+pub(super) fn month_params(year: i32, month: u8, k: i32) -> (i32, i32) {
     let mo = i32::from(month) + k;
     (
         year + (mo - 1).div_euclid(12) - 1911,
@@ -274,7 +274,7 @@ async fn fetch_conference<F: Fetch>(
 
 /// `mops_rows`：HTML → 每列的純文字欄位（去標籤 → `html.unescape` → `strip`）；只留代號欄恰為 4 位數字的列。
 /// `Err`＝`html.unescape` 丟 `ValueError`。
-fn mops_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
+pub(super) fn mops_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
     let mut rows = Vec::new();
     for tr in RX_TR.captures_iter(text) {
         let tr = tr.get(1).map_or("", |m| m.as_str());

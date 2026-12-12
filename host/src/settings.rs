@@ -2,7 +2,7 @@
 //! 「開機自動啟動」；specs/widget-host-windows「編輯版面」「多螢幕與 DPI 定位」「預設版面」）。
 //!
 //! 本檔提供：
-//! - [`Settings`]：`version`、外觀模式、透明度、主題色、顯示除權息、資料目錄、十個小工具的
+//! - [`Settings`]：`version`、外觀模式、透明度、主題色、台股動態事件類型 [`DynamicTypes`]、資料目錄、十個小工具的
 //!   開關／[`WidgetPlacement`]（所屬顯示器＋48×48 格線座標）、[`PauseRules`]、版面鎖定、
 //!   自動啟動、桌布主題 [`WallpaperTheme`]（dynamic-wallpaper task 4.1；預設不接管，舊檔缺此
 //!   欄位讀成不接管、不重寫；值不認得時只有這個欄位退回不接管並記警告）。
@@ -196,6 +196,40 @@ pub struct PauseRules {
     pub pause_on_power_saver: bool,
 }
 
+/// 台股動態事件各類型是否顯示（dynamic-event-types-and-revenue design.md D6）。用布林物件而不是
+/// 陣列：`update_settings` 以 JSON merge patch 就能只改一項。讀檔防護與舊欄位遷移見
+/// [`sanitize_dynamic_types`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DynamicTypes {
+    /// 財報。
+    pub earnings: bool,
+    /// 法說會。
+    pub conference: bool,
+    /// 股東會。
+    pub meeting: bool,
+    /// 除權息。
+    pub dividend: bool,
+    /// 月營收。
+    pub revenue: bool,
+    /// 處置股。
+    pub punish: bool,
+}
+
+impl Default for DynamicTypes {
+    /// 除權息預設不顯示（沿用 finance-calendar.html CONFIG.dynTypes，v6.2），其餘顯示。
+    fn default() -> Self {
+        DynamicTypes {
+            earnings: true,
+            conference: true,
+            meeting: true,
+            dividend: false,
+            revenue: true,
+            punish: true,
+        }
+    }
+}
+
 /// 桌布主題（dynamic-wallpaper；specs/desktop-wallpaper「桌布主題選擇」）。序列化為穩定的英文字串，
 /// 與 `host/ui/wallpapers/<字串>.html` 的檔名一致（`none` 除外，它不對應任何頁面）。
 ///
@@ -287,6 +321,25 @@ const DATA_FETCH_KEY: &str = "data_fetch";
 /// [`Settings::wallpaper_theme`] 在設定檔中的鍵名。
 const WALLPAPER_THEME_KEY: &str = "wallpaper_theme";
 
+/// [`Settings::dynamic_types`] 在設定檔中的鍵名。
+const DYNAMIC_TYPES_KEY: &str = "dynamic_types";
+
+/// [`DynamicTypes`] 各欄位在設定檔中的鍵名。
+const DYNAMIC_TYPE_KEYS: [&str; 6] = [
+    "earnings",
+    "conference",
+    "meeting",
+    DIVIDEND_KEY,
+    "revenue",
+    "punish",
+];
+
+/// [`DynamicTypes::dividend`] 在設定檔中的鍵名。
+const DIVIDEND_KEY: &str = "dividend";
+
+/// 舊版「顯示除權息」的頂層鍵名；只在讀檔遷移時使用（[`sanitize_dynamic_types`]）。
+const LEGACY_SHOW_DIVIDEND_KEY: &str = "show_dividend";
+
 /// [`WidgetConfig::font_scale`] 在設定檔中的鍵名（v0.2.0 的全域字級也用同一個鍵，位於頂層；
 /// 讀檔時的遷移見 [`sanitize_font_scales`]）。
 const FONT_SCALE_KEY: &str = "font_scale";
@@ -327,8 +380,8 @@ pub struct Settings {
     pub opacity: f64,
     /// 強調色，`#RRGGBB`。
     pub accent_color: String,
-    /// 顯示除權息（台股動態事件預告清單是否納入除權息場次）。
-    pub show_dividend: bool,
+    /// 台股動態事件要顯示的事件類型。
+    pub dynamic_types: DynamicTypes,
     pub data_dir: PathBuf,
     /// 十個小工具的開關、記錄位置與字級，鍵為 [`WIDGET_IDS`] 的 id。
     pub widgets: BTreeMap<String, WidgetConfig>,
@@ -356,8 +409,7 @@ impl Default for Settings {
             opacity: 0.55,
             // finance-calendar.html CONFIG.accentColor（v6.2）。
             accent_color: "#e0aa54".to_string(),
-            // finance-calendar.html CONFIG.dynTypes 預設不含 'dividend'（v6.2）。
-            show_dividend: false,
+            dynamic_types: DynamicTypes::default(),
             data_dir: default_data_dir(),
             widgets: default_widgets(),
             pause_rules: PauseRules::default(),
@@ -548,7 +600,8 @@ fn load_read_only(path: &Path) -> Settings {
 /// 設定反序列化失敗而被備份重設（dynamic-wallpaper task 4.1）；字級同理在合併前經
 /// [`sanitize_font_scales`] 處理，並把 v0.2.0 的頂層全域字級遷移成各小工具的字級
 /// （widget-font-scale-per-widget design.md D1）：遷移值要等 [`backfill_widgets`] 補齊小工具
-/// 之後才能套到「原檔沒有列出」的小工具上，所以分兩段。
+/// 之後才能套到「原檔沒有列出」的小工具上，所以分兩段。事件類型同樣在合併前經
+/// [`sanitize_dynamic_types`] 處理，並遷移舊版的「顯示除權息」。
 fn parse_with_defaults(bytes: &[u8]) -> Result<Settings, String> {
     let mut file_value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -562,6 +615,9 @@ fn parse_with_defaults(bytes: &[u8]) -> Result<Settings, String> {
         log::warn!("{warning}");
     }
     if let Some(warning) = sanitize_data_fetch(&mut file_value) {
+        log::warn!("{warning}");
+    }
+    for warning in sanitize_dynamic_types(&mut file_value) {
         log::warn!("{warning}");
     }
     let font_scales = sanitize_font_scales(&mut file_value);
@@ -665,6 +721,53 @@ fn sanitize_data_fetch(file_value: &mut serde_json::Value) -> Option<String> {
     );
     map.remove(DATA_FETCH_KEY);
     Some(warning)
+}
+
+/// 讀檔端的事件類型防護與舊欄位遷移（dynamic-event-types-and-revenue design.md D6），回傳要記錄的警告：
+///
+/// 1. `dynamic_types` 不是物件就整個移除並警告；是物件時，值不是布林的欄位逐一移除並警告。移除的部分
+///    由之後的合併補預設值。
+/// 2. 頂層 `show_dividend`（舊版的「顯示除權息」）一律移除；是布林、而且 `dynamic_types.dividend` 沒有
+///    有效值時，以它為初始值（已有新值時以新值為準）。
+///
+/// 必須在合併預設值之前做：合併後分不出「檔案寫的」與「預設補的」，錯型值也會讓整份設定反序列化失敗、
+/// 被當成損壞備份重設。頂層不是物件時不動輸入。
+fn sanitize_dynamic_types(file_value: &mut serde_json::Value) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let Some(map) = file_value.as_object_mut() else {
+        return warnings;
+    };
+    let legacy = map.remove(LEGACY_SHOW_DIVIDEND_KEY);
+    match map.get_mut(DYNAMIC_TYPES_KEY) {
+        Some(serde_json::Value::Object(types)) => {
+            for key in DYNAMIC_TYPE_KEYS {
+                let Some(raw) = types.get(key).filter(|raw| !raw.is_boolean()) else {
+                    continue;
+                };
+                warnings.push(format!(
+                    "設定檔 {DYNAMIC_TYPES_KEY}.{key} 值 {raw} 不是布林，本次以預設值載入"
+                ));
+                types.remove(key);
+            }
+        }
+        Some(raw) => {
+            warnings.push(format!(
+                "設定檔的 {DYNAMIC_TYPES_KEY} 值 {raw} 不是物件，本次以預設值載入"
+            ));
+            map.remove(DYNAMIC_TYPES_KEY);
+        }
+        None => {}
+    }
+    if let Some(legacy @ serde_json::Value::Bool(_)) = legacy {
+        if let Some(types) = map
+            .entry(DYNAMIC_TYPES_KEY)
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+        {
+            types.entry(DIVIDEND_KEY).or_insert(legacy);
+        }
+    }
+    warnings
 }
 
 /// [`sanitize_font_scales`] 的結果：給 [`apply_font_scale_migration`] 用的遷移資訊與要記錄的警告。
@@ -953,7 +1056,7 @@ mod tests {
         assert_eq!(s.appearance_mode, AppearanceMode::Acrylic);
         assert_eq!(s.opacity, 0.55);
         assert_eq!(s.accent_color, "#e0aa54");
-        assert!(!s.show_dividend);
+        assert_eq!(s.dynamic_types, DynamicTypes::default());
         assert!(s.layout_locked, "版面預設應鎖定");
         assert!(s.autostart, "自動啟動預設應開啟");
         assert!(!s.pause_rules.pause_on_battery);
@@ -2320,5 +2423,175 @@ mod tests {
             serde_json::to_value(&merged).unwrap()["widgets"]["clock"][FONT_SCALE_KEY],
             serde_json::json!(1.2)
         );
+    }
+
+    // ── 台股動態事件類型（dynamic-event-types-and-revenue design.md D6）──────────────────
+
+    /// 自訂版面的設定 JSON，`dynamic_types` 換成 `types`、頂層 `show_dividend` 換成 `legacy`；
+    /// 給 `None` 就是檔案裡沒有那個鍵。
+    fn dynamic_types_value(
+        types: Option<serde_json::Value>,
+        legacy: Option<serde_json::Value>,
+    ) -> serde_json::Value {
+        let mut value = serde_json::to_value(settings_with_custom_clock_layout()).unwrap();
+        value.as_object_mut().unwrap().remove(DYNAMIC_TYPES_KEY);
+        if let Some(types) = types {
+            value[DYNAMIC_TYPES_KEY] = types;
+        }
+        if let Some(legacy) = legacy {
+            value[LEGACY_SHOW_DIVIDEND_KEY] = legacy;
+        }
+        value
+    }
+
+    /// 載入 `value`，確認只有事件類型是 `expected`、其他設定都照檔案，且沒有備份或重寫原檔；
+    /// 再存檔一次，確認新檔帶新欄位、沒有舊欄位。
+    fn assert_loads_dynamic_types(name: &str, value: &serde_json::Value, expected: DynamicTypes) {
+        let (path, raw, loaded) = load_value_for_startup(name, value);
+        let want = Settings {
+            dynamic_types: expected,
+            ..settings_with_custom_clock_layout()
+        };
+        assert_eq!(loaded, want, "{name}");
+        assert!(backups_of(&path).is_empty(), "{name}：不是損壞，不得備份");
+        assert_eq!(fs::read(&path).unwrap(), raw, "{name}：載入不得重寫");
+
+        save(&path, &loaded).expect("存檔失敗");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).expect("存檔應是合法 JSON");
+        assert!(saved.get(LEGACY_SHOW_DIVIDEND_KEY).is_none(), "{name}");
+        assert_eq!(
+            saved[DYNAMIC_TYPES_KEY],
+            serde_json::to_value(expected).unwrap(),
+            "{name}"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn dynamic_types_defaults() {
+        let expected = serde_json::json!({
+            "earnings": true, "conference": true, "meeting": true,
+            "dividend": false, "revenue": true, "punish": true,
+        });
+        assert_eq!(
+            serde_json::to_value(DynamicTypes::default()).unwrap(),
+            expected
+        );
+        let keys: BTreeSet<&str> = expected
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            BTreeSet::from(DYNAMIC_TYPE_KEYS),
+            "防護要涵蓋每個欄位"
+        );
+
+        assert_loads_dynamic_types(
+            "dyn-types-missing.json",
+            &dynamic_types_value(None, None),
+            DynamicTypes::default(),
+        );
+        assert_loads_dynamic_types(
+            "dyn-types-partial.json",
+            &dynamic_types_value(Some(serde_json::json!({"punish": false})), None),
+            DynamicTypes {
+                punish: false,
+                ..DynamicTypes::default()
+            },
+        );
+    }
+
+    #[test]
+    fn legacy_show_dividend_migrates() {
+        let with_dividend = |dividend| DynamicTypes {
+            dividend,
+            ..DynamicTypes::default()
+        };
+        // （檔名、dynamic_types、show_dividend、預期的除權息）
+        for (name, types, legacy, dividend) in [
+            ("dyn-legacy-on.json", None, serde_json::json!(true), true),
+            ("dyn-legacy-off.json", None, serde_json::json!(false), false),
+            ("dyn-legacy-bad.json", None, serde_json::json!("yes"), false),
+            (
+                "dyn-legacy-new-wins.json",
+                Some(serde_json::json!({"dividend": false})),
+                serde_json::json!(true),
+                false,
+            ),
+            (
+                "dyn-legacy-new-without-dividend.json",
+                Some(serde_json::json!({"revenue": true})),
+                serde_json::json!(true),
+                true,
+            ),
+            (
+                "dyn-legacy-new-dividend-bad.json",
+                Some(serde_json::json!({"dividend": 1})),
+                serde_json::json!(true),
+                true,
+            ),
+        ] {
+            assert_loads_dynamic_types(
+                name,
+                &dynamic_types_value(types, Some(legacy)),
+                with_dividend(dividend),
+            );
+        }
+    }
+
+    #[test]
+    fn wrong_typed_dynamic_type_falls_back_without_backup() {
+        // 同一份檔案裡，錯型的月營收退回預設，合法的處置股照檔案。
+        let types = serde_json::json!({"revenue": "no", "punish": false});
+        assert_loads_dynamic_types(
+            "dyn-types-bad-field.json",
+            &dynamic_types_value(Some(types.clone()), None),
+            DynamicTypes {
+                punish: false,
+                ..DynamicTypes::default()
+            },
+        );
+        let warnings = sanitize_dynamic_types(&mut dynamic_types_value(Some(types), None));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("dynamic_types.revenue"),
+            "{warnings:?}"
+        );
+
+        let whole = dynamic_types_value(Some(serde_json::json!(["dividend"])), None);
+        assert_loads_dynamic_types("dyn-types-array.json", &whole, DynamicTypes::default());
+        assert_eq!(sanitize_dynamic_types(&mut whole.clone()).len(), 1);
+
+        let fine = dynamic_types_value(Some(serde_json::json!({"dividend": true})), None);
+        assert!(sanitize_dynamic_types(&mut fine.clone()).is_empty());
+    }
+
+    #[test]
+    fn patching_one_dynamic_type_keeps_others() {
+        let current = Settings {
+            dynamic_types: DynamicTypes {
+                conference: false,
+                dividend: true,
+                ..DynamicTypes::default()
+            },
+            ..settings_with_custom_clock_layout()
+        };
+        let merged = merge_user_patch(
+            &current,
+            &serde_json::json!({"dynamic_types": {"revenue": false}}),
+        )
+        .expect("合法 patch 應成功");
+        let mut want = current.clone();
+        want.dynamic_types.revenue = false;
+        assert_eq!(merged, want);
+
+        // 舊欄位當未知欄位忽略，不會回頭改到除權息。
+        let merged = merge_user_patch(&current, &serde_json::json!({"show_dividend": false}))
+            .expect("未知欄位應忽略");
+        assert_eq!(merged, current);
     }
 }

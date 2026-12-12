@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::errors::normalize_error;
 use super::fixture::{scenario_dirs, Scenario};
+use super::revenue;
 
 /// 對每個情境呼叫 `f(情境名, 情境, expected.json)`；載入或讀 expected 失敗直接 panic（附情境名）。
 /// 情境清單為空也 panic（否則整個測試會靜默變成空轉）。
@@ -34,6 +35,21 @@ pub fn for_each_scenario(mut f: impl FnMut(&str, &Scenario, &Value)) {
             .unwrap_or_else(|e| panic!("讀 {name} 的 expected.json 失敗：{e}"));
         f(&name, &sc, &expected);
     }
+}
+
+/// 去掉宿主獨有的 `revenue` 鍵與它的錯誤訊息，其餘原樣：Python 版沒有這個來源，比對整份輸出前套在
+/// Rust 那一側（dynamic-event-types-and-revenue design D4）。
+pub fn without_revenue(mut output: Value) -> Value {
+    if let Some(obj) = output.as_object_mut() {
+        obj.remove("revenue");
+        if let Some(Value::Array(errors)) = obj.get_mut("errors") {
+            errors.retain(|e| {
+                !e.as_str()
+                    .is_some_and(|m| m.starts_with(revenue::ERR_PREFIX))
+            });
+        }
+    }
+    output
 }
 
 /// `expected["errors"]` 中以任一 `prefixes` 開頭的訊息（依原順序），套 [`normalize_error`]。

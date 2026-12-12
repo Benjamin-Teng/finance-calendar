@@ -2,8 +2,8 @@
 .SYNOPSIS
     Task 5.2 驗收驅動腳本（設定視窗 settings.html；design.md D4／D10／D12；
     specs/widget-host-lifecycle「設定持久化」；specs/widget-host-windows「小工具外觀模式」；
-    specs/widget-data-feed「資料目錄」；specs/finance-widgets「顯示除權息」）：驗證改值後
-    所有小工具即時套用（透明度、主題色、顯示除權息、小工具開關）、資料目錄改變後 60 秒內生效、
+    specs/widget-data-feed「資料目錄」；specs/finance-widgets「財經小工具顯示規則」）：驗證改值後
+    所有小工具即時套用（透明度、主題色、除權息勾選、小工具開關）、資料目錄改變後 60 秒內生效、
     重啟後設定保留。只讀視窗狀態、透過 CDP 對 settings 視窗操作表單 DOM／讀各小工具頁面 DOM，
     **不注入任何輸入**（不送按鍵、不點擊、不截圖），鎖定時也可跑。
 
@@ -22,7 +22,7 @@
          表單直接呼叫 invoke）：
            - 透明度滑桿 → 各小工具頁面 `--panel-o` 立即改變
            - 主題色 → 各小工具頁面 `--accent` 立即改變
-           - 顯示除權息 → dynamic 頁面套用（該小工具既有邏輯，非本 task 新增，僅觀察）
+           - 勾選除權息 → dynamic 頁面套用（該小工具既有邏輯，非本 task 新增，僅觀察）
            - 開啟 custom1 → 視窗立即建立
            - 資料目錄改成「新資料目錄」→ 60 秒內 clock 頁面 `get_snapshot('tw-events')`
              讀到新目錄內容
@@ -219,9 +219,9 @@ try {
     #     CDP page target 註冊時機不穩定，此處不用另外等待；表單回填要另外等，見 Wait-SettingsFormLoaded）
     $formLoaded = Wait-SettingsFormLoaded
     $log.WriteLine("## $(Get-Ts) 設定表單已載入設定＝$formLoaded")
-    $initExpr = "window.__TAURI__.core.invoke('get_settings').then(s => ({ opacity: s.opacity, accent: s.accent_color, dividend: s.show_dividend, dataDir: s.data_dir, clockEnabled: s.widgets.clock.enabled, custom1Enabled: s.widgets.custom1.enabled, autostart: s.autostart }))"
+    $initExpr = "window.__TAURI__.core.invoke('get_settings').then(s => ({ opacity: s.opacity, accent: s.accent_color, dividend: s.dynamic_types.dividend, dataDir: s.data_dir, clockEnabled: s.widgets.clock.enabled, custom1Enabled: s.widgets.custom1.enabled, autostart: s.autostart }))"
     $initSettings = (Invoke-SettingsEval $initExpr) | ConvertFrom-Json
-    $formExpr = "(() => ({ opacity: document.getElementById('opacity-range').value, accent: document.getElementById('accent-color').value, dividend: document.getElementById('show-dividend').checked, dataDir: document.getElementById('data-dir').value, clockEnabled: document.getElementById('widget-clock-enabled').checked, custom1Enabled: document.getElementById('widget-custom1-enabled').checked, autostart: document.getElementById('autostart').checked }))()"
+    $formExpr = "(() => ({ opacity: document.getElementById('opacity-range').value, accent: document.getElementById('accent-color').value, dividend: document.getElementById('dynamic-type-dividend').checked, dataDir: document.getElementById('data-dir').value, clockEnabled: document.getElementById('widget-clock-enabled').checked, custom1Enabled: document.getElementById('widget-custom1-enabled').checked, autostart: document.getElementById('autostart').checked }))()"
     $initForm = (Invoke-SettingsEval $formExpr) | ConvertFrom-Json
     $log.WriteLine("## $(Get-Ts) get_settings=$($initSettings | ConvertTo-Json -Compress) 表單=$($initForm | ConvertTo-Json -Compress)")
     $formMatchesBackend = ([double]$initForm.opacity -eq [double]$initSettings.opacity) -and
@@ -278,13 +278,13 @@ try {
     $results['主題色改為 #123456 → clock/fixed 的 --accent 立即變成 #123456'] = ($clockAccent -match '(?i)"#123456"') -and ($fixedAccent -match '(?i)"#123456"')
     $results['主題色改為 #123456 → dynamic/quotes 的 --accent 立即變成 #123456'] = ($dynamicAccent -match '(?i)"#123456"') -and ($quotesAccent -match '(?i)"#123456"')
 
-    # ── 6c. 顯示除權息 → dynamic 頁面套用（既有邏輯，本 task 只驗證設定視窗確實觸發） ───────
-    $setDividend = "(() => { const c = document.getElementById('show-dividend'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); return c.checked; })()"
+    # ── 6c. 勾選除權息 → dynamic 頁面套用（既有邏輯，本 task 只驗證設定視窗確實觸發） ───────
+    $setDividend = "(() => { const c = document.getElementById('dynamic-type-dividend'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); return c.checked; })()"
     Invoke-SettingsEval $setDividend | Out-Null
     Start-Sleep -Milliseconds 600
-    $backendDividend = Invoke-SettingsEval "window.__TAURI__.core.invoke('get_settings').then(s => s.show_dividend)"
-    $log.WriteLine("## $(Get-Ts) 顯示除權息勾選後，後端 show_dividend=$backendDividend")
-    $results['勾選顯示除權息 → 後端設定立即更新為 true'] = ($backendDividend -match 'true')
+    $backendDividend = Invoke-SettingsEval "window.__TAURI__.core.invoke('get_settings').then(s => s.dynamic_types.dividend)"
+    $log.WriteLine("## $(Get-Ts) 除權息勾選後，後端 dynamic_types.dividend=$backendDividend")
+    $results['勾選除權息 → 後端設定立即更新為 true'] = ($backendDividend -match 'true')
 
     # ── 6d. 開啟 custom1 → 視窗立即建立 ───────────────────────────────────────────
     $enableCustom1 = "(() => { const c = document.getElementById('widget-custom1-enabled'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); return c.checked; })()"
@@ -323,10 +323,10 @@ try {
     # ── 7. 讀暫存 settings.json 確認全部改動已落地 ─────────────────────────────────
     Start-Sleep -Seconds 1
     $saved = Get-Content $settingsJsonPath -Raw | ConvertFrom-Json
-    $log.WriteLine("## $(Get-Ts) settings.json：opacity=$($saved.opacity) accent=$($saved.accent_color) dividend=$($saved.show_dividend) dataDir=$($saved.data_dir) custom1=$($saved.widgets.custom1.enabled)")
+    $log.WriteLine("## $(Get-Ts) settings.json：opacity=$($saved.opacity) accent=$($saved.accent_color) dividend=$($saved.dynamic_types.dividend) dataDir=$($saved.data_dir) custom1=$($saved.widgets.custom1.enabled)")
     $savedOk = ($saved.opacity -eq 0.8) -and
                ($saved.accent_color -eq '#123456') -and
-               ($saved.show_dividend -eq $true) -and
+               ($saved.dynamic_types.dividend -eq $true) -and
                ($saved.widgets.custom1.enabled -eq $true) -and
                ($saved.data_dir -replace '\\', '/') -eq ($newDataDir -replace '\\', '/')
     $results['settings.json 已落地全部改動（透明度／主題色／除權息／custom1／資料目錄）'] = $savedOk
@@ -361,7 +361,7 @@ try {
     $log.WriteLine("## $(Get-Ts) 重啟後手動重複啟動→設定視窗已開啟＝$settingsOpened2（視窗清單：$((Get-HostWindowTitles $hostPid) -join ', '))")
     $formLoaded2 = Wait-SettingsFormLoaded
     $log.WriteLine("## $(Get-Ts) 重啟後設定表單已載入設定＝$formLoaded2")
-    $reopenExpr ="(() => ({ opacity: document.getElementById('opacity-range').value, accent: document.getElementById('accent-color').value, dividend: document.getElementById('show-dividend').checked, dataDir: document.getElementById('data-dir').value, custom1Enabled: document.getElementById('widget-custom1-enabled').checked }))()"
+    $reopenExpr ="(() => ({ opacity: document.getElementById('opacity-range').value, accent: document.getElementById('accent-color').value, dividend: document.getElementById('dynamic-type-dividend').checked, dataDir: document.getElementById('data-dir').value, custom1Enabled: document.getElementById('widget-custom1-enabled').checked }))()"
     $reopenForm = (Invoke-SettingsEval $reopenExpr) | ConvertFrom-Json
     $log.WriteLine("## $(Get-Ts) 重啟後設定視窗開啟＝$settingsOpened2，表單=$($reopenForm | ConvertTo-Json -Compress)")
     $persisted = $settingsOpened2 -and
