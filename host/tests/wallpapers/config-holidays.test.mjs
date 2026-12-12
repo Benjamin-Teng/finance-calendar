@@ -144,12 +144,11 @@ test('holidayExpiryReminder：距 12/31 不足 30 天（12/02 起）且最晚 th
 
 // ── 裁定 5：待複核旗標 ────────────────────────────────────────────────────────────────
 
-test('unverifiedHolidayYears：KRX 2027、2028 標為待複核，其餘年度視為已核對', () => {
+test('unverifiedHolidayYears：KRX 2028 標為待複核，其餘年度視為已核對', () => {
   assert.deepEqual(unverifiedHolidayYears(CFG), [
-    { market: 'SEL', year: '2027' },
     { market: 'SEL', year: '2028' },
   ]);
-  assert.equal(CFG.holidays.SEL['2027'].through, '2027-12-31', 'through 照官方資料，不因待複核而縮短');
+  assert.equal(CFG.holidays.SEL['2028'].through, '2028-12-31', 'through 照官方資料，不因待複核而縮短');
   assert.deepEqual(unverifiedHolidayYears({}), []);
 });
 

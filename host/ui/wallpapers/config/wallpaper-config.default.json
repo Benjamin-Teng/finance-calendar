@@ -208,7 +208,6 @@
       },
       "2027": {
         "through": "2027-12-31",
-        "verified": false,
         "days": [
           { "date": "2027-01-01", "name": "元旦", "src": "krx-2027" },
           { "date": "2027-02-08", "name": "農曆春節", "src": "krx-2027" },
@@ -424,8 +423,14 @@
     "krx-2027": {
       "title": "한국거래소 시장동향 > 증시일정 > 휴장일（2027）",
       "url": "https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp",
-      "checked": "2026-11-28",
-      "note": "同一 API，search_bas_yy=2027 回傳 16 筆（含 2027-12-31 연말휴장일）；2026-11-28 複查與 2026-10-02 相同。KRX 年底另有正式公告，公告後再複核一次（待複核）"
+      "checked": "2026-12-12",
+      "note": "同一 API，search_bas_yy=2027 回傳 16 筆（含 2027-12-31 연말휴장일），2026-10-02 與 2026-11-28 兩次相同。2026-12-12 以韓國政府公告的 2027 年公休日（見 related，附件逐日列表）核對：平日公休日 15 天全部一致，另一天是年終休市",
+      "related": [
+        {
+          "title": "우주항공청「2027년 월력요항」（2026-06-29）",
+          "url": "https://www.kasa.go.kr/prog/plcyBrf/brief/kor/sub01_01_04/view.do?plcyBrfNo=431"
+        }
+      ]
     },
     "krx-2028": {
       "title": "한국거래소 시장동향 > 증시일정 > 휴장일（2028）",
@@ -455,7 +460,7 @@
     "lse-business-days": {
       "title": "London Stock Exchange「Business days」（Bank holidays and their impact on our trading services）",
       "url": "https://www.londonstockexchange.com/equities-trading/business-days",
-      "checked": "2026-11-28",
+      "checked": "2026-12-12",
       "note": "頁面為 JS 渲染（headless Chromium 取得）；目前只列 2026-08-31 起的日期（已過去的不再顯示）；半日市標示「Markets closing process commences from 12:30 London time」，close 取 12:30（連續交易結束，收盤競價隨後）。2026-11-28 複查：網址轉到 https://www.londonstockexchange.com/en/resources/markets-products/business-days，2028 年取自該頁（12-24、12-31 為週日，半日市提前到前一個週五 12-22、12-29）"
     },
     "lse-settlement": {
@@ -467,7 +472,7 @@
     "nyse": {
       "title": "NYSE「Holidays & Trading Hours」",
       "url": "https://www.nyse.com/markets/hours-calendars",
-      "checked": "2026-11-28",
+      "checked": "2026-12-12",
       "note": "頁面為 JS 渲染（headless Chromium 取得），列 2026、2027、2028 三年；半日市 13:00 收盤（腳註）；補假依頁面標示「observed」。2026-11-28 複查：網址轉到 https://www.nyse.com/trade/hours-calendars，2028 年取自該頁（2028-01-01 為週六不補假，2027-12-31 照常交易）"
     }
   },

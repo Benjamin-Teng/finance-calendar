@@ -111,7 +111,7 @@ ICU 把初一算成 2/7，官方日期是 **2/6**。
    `open` 的時段起點改為 `open`）；盤前（`pre`）、盤後（`post`）與期貨夜盤（`night`）不變。**整份忽略**：`session` 不是物件、空物件、有其他鍵、
    `open` 不是 `HH:MM`、`shift` 不是 1–180 的整數，任一項不成立就整份忽略並記警告，當天照一般交易日，不逐欄套用。
    **與半日市互斥**：同一筆不可同時有 `half` 與 `session`（檢查回警告）。**目前內建表沒有這類日期**（官方公告未發布）。
-7. **`verified: false`**（年度層，選填）＝該年度資料待與官方複核，未寫視為已核對；`through` 仍照官方資料填。目前只有 SEL 2027。
+7. **`verified: false`**（年度層，選填）＝該年度資料待與官方複核，未寫視為已核對；`through` 仍照官方資料填。目前只有 SEL 2028。
    4.8 可用 `unverifiedHolidayYears(config)` 在設定視窗提示。
 8. 只列週一至週五，週末不列；颱風假屬臨時休市，不列。補假、順延的日子照官方列示，名稱以「（補假）」標示；名稱用台灣慣用譯名。
 9. `src` 是 `holidaySources` 的 id，逐筆指到官方出處。**內建預設值每一筆都有 `src`**（單元測試把關）；使用者自行新增的休市日可省略。
@@ -181,13 +181,13 @@ schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `
 
 從設定檔刪掉內建的日期沒有效果：舊副本本來就可能缺少後來新增的日期，無法分辨是不是刻意刪除。
 
-## 休市表的官方出處（查證日期 2026-10-02，2026-11-28 複查並補 2027 年底與 2028 年）
+## 休市表的官方出處（查證日期 2026-10-02，2026-11-28 複查並補 2027 年底與 2028 年，2026-12-12 複查）
 
 | 市場 | 官方來源 | 2026 | 2027 | 2028 |
 |---|---|---|---|---|
 | TPE（TWSE＋TAIFEX） | 證交所「市場開休市日期」：openapi `https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule`；網頁 `https://www.twse.com.tw/zh/trading/holiday.html` | 全收（18 筆休市） | 全收（19 筆），2026-11-14 公布 | **未收**：`date=20280101` 回「117 年」但 0 筆，尚未公布 |
 | TYO（JPX） | 日本取引所グループ「営業時間・休業日一覧」`https://www.jpx.co.jp/corporate/about-jpx/calendar/index.html`（英文 `/english/corporate/about-jpx/calendar/index.html`） | 全收（19 筆） | 全收（17 筆），頁面已公布 | **未收**：休業日一覽只到 2027 年 |
-| SEL（KRX） | 한국거래소 휴장일 `https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp`，資料取自頁面 API `POST https://open.krx.co.kr/contents/OPN/99/OPN99000001.jspx`（`bld=MKD/01/0110/01100305/mkd01100305_01`、`search_bas_yy`） | 全收（17 筆） | 收（16 筆）。**待複核**（`verified: false`）：2026-11-28 複查 API 結果不變，年底 KRX 正式公告後再核 | 收（17 筆）。**待複核**：API 已回傳，2028-04-12 國會議員選舉日尚未列入 |
+| SEL（KRX） | 한국거래소 휴장일 `https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp`，資料取自頁面 API `POST https://open.krx.co.kr/contents/OPN/99/OPN99000001.jspx`（`bld=MKD/01/0110/01100305/mkd01100305_01`、`search_bas_yy`） | 全收（17 筆） | 全收（16 筆），2026-12-12 以韓國政府「2027년 월력요항」逐日核對一致 | 收（17 筆）。**待複核**：API 已回傳，2028-04-12 國會議員選舉日尚未列入 |
 | HKG（HKEX） | HKEX Calendar `https://www.hkex.com.hk/News/HKEX-Calendar?sc_lang=en`（資料內嵌於頁面）；半日市收盤時間 `https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en` | 全收（14 筆休市＋3 筆半日市） | 全收（13＋3）：10-08 前取自 HKEX Calendar，11–12 月取自 HKEX「Trading Calendar and Holiday Schedule」`https://www.hkex.com.hk/Services/Trading/Derivatives/Overview/Trading-Calendar-and-Holiday-Schedule?sc_lang=en`（Updated 31 Jul 2026） | **未收**：HKEX 與香港政府都尚未公布 |
 | LON（LSE） | LSE「Business days」`https://www.londonstockexchange.com/equities-trading/business-days`（JS 渲染）；2026 年 8 月前已從該頁消失的日期取自其連結的結算日曆 `https://docs.londonstockexchange.com/sites/default/files/documents/settlement-calendar-to-1-jan-2027-v2.xlsx`（CREST GBP 欄，文件更新於 2026-01-28） | 全收（8 筆休市＋2 筆半日市） | 全收（8＋2），頁面已公布 | 全收（8＋2）；網址已轉到 `https://www.londonstockexchange.com/en/resources/markets-products/business-days` |
 | NYC（NYSE） | NYSE「Holidays & Trading Hours」`https://www.nyse.com/markets/hours-calendars`（JS 渲染，列 2026–2028） | 全收（10＋2） | 全收（10＋1） | 全收（9＋2）；網址已轉到 `https://www.nyse.com/trade/hours-calendars` |
@@ -198,6 +198,8 @@ schema 表達不了、使用者檔在執行期又不經 schema 的檢查，由 `
   期交所休市日採證交所列表，兩者一致性待人工核對。
 - **LSE 2026 年 8 月前的日期**由結算日曆推得（GBP 結算休日）。LSE 官方頁敘述「NON-trading day」同時是「GBX/GBP
   非結算日」，兩者一致；若 LSE 日後恢復在頁面保留已過去的日期，應改引頁面。
+- **KRX 網站可能拒絕連線**：2026-12-12 從維護者的網路開 KRX 頁面與 API 都回 Access Denied。查不到時以韓國政府的「월력요항」核對公休日
+  （`https://www.kasa.go.kr`，每年 6 月底公布下一年度），年終休市日與開盤日時間仍以 KRX 公告為準。
 - 特殊交易日只建模「延後開盤」與「現貨時段順延」（`session`）；其他變化（例如開盤集合競價、KRX 時間外市場的官方細節、期貨在特殊日的時段）未建模，目前內建表也沒有這類日期。
 
 ## 每年更新休市表
